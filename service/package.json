@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "description": "Polaris backend: node-builder API (Express).",
+  "engines": {
+    "node": ">=22.14 <23"
+  },
   "scripts": {
     "dev:api": "tsx watch src/interfaces/http/server.ts",
     "typecheck": "tsc --noEmit",
@@ -23,13 +26,17 @@
     "build:lambdas": "tsx scripts/build-lambdas.ts",
     "aws:local": "tsx scripts/create-local-aws.ts",
     "smoke:aws-local": "tsx scripts/smoke-aws-local.ts",
-    "worker:poll": "tsx scripts/sqs-poller.ts"
+    "worker:poll": "tsx scripts/sqs-poller.ts",
+    "aws:lambda-env": "tsx scripts/write-lambda-env.ts",
+    "smoke:aws-live": "tsx scripts/smoke-aws-live.ts",
+    "aws:put-secrets": "tsx scripts/put-ssm-secrets.ts"
   },
   "dependencies": {
     "@aws-sdk/client-dynamodb": "^3.1164.0",
     "@aws-sdk/client-sqs": "^3.1164.0",
     "@aws-sdk/client-ssm": "^3.1164.0",
     "@aws-sdk/lib-dynamodb": "^3.1164.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@supabase/supabase-js": "^2.118.0",
     "cors": "^2.8.6",
     "dotenv": "^18.0.0",

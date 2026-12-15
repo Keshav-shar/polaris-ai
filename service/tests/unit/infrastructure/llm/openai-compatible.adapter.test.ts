@@ -11,6 +11,7 @@ import {
   type OpenAiCompatibleConfig,
 } from "../../../../src/infrastructure/llm/openai-compatible.adapter";
 import type { LlmCallEvent } from "../../../../src/application/ports/llm.port";
+import { TruncatedOutputError } from "../../../../src/domain/errors/truncated-output.error";
 
 type Body = Parameters<ChatCompletionsClient["chat"]["completions"]["create"]>[0];
 
@@ -382,6 +383,16 @@ describe("createOpenAiCompatibleLlm", () => {
       expect(bodies.map((b) => b.response_format?.type)).toEqual(["json_schema", "json_schema"]);
     });
 
+    it("on a medium-effort call, a refused JSON reply is the output ceiling: raised at once, not re-rolled (C133)", async () => {
+      const { client, bodies } = scripted([
+        () => badRequest("Failed to validate JSON for response_format", "json_validate_failed"),
+      ]);
+      const llm = createOpenAiCompatibleLlm({ ...config, maxRetries: 3 }, client, async () => {});
+      const failure = llm.chat(messages, { json: true, responseSchema: schema, reasoningEffort: "medium", label: "writer" });
+      await expect(failure).rejects.toMatchObject({ name: "TruncatedOutputError", signal: "provider-json" });
+      expect(bodies).toHaveLength(1);
+    });
+
     it("rethrows a 400 about a parameter it never sent, instead of looping", async () => {
       const { client, bodies } = scripted([() => badRequest("`reasoning_effort` must be one of ...")]);
       const llm = createOpenAiCompatibleLlm({ ...config, maxRetries: 0 }, client);
@@ -389,7 +400,7 @@ describe("createOpenAiCompatibleLlm", () => {
       expect(bodies).toHaveLength(1);
     });
 
-    it("reports every completed request with its tokens, and warns when the cap cut a reply short", async () => {
+    it("reports every completed request with its tokens, and raises a reply cut at the ceiling as TruncatedOutputError (C133)", async () => {
       const { client } = scripted([
         () => ({
           choices: [{ finish_reason: "length", message: { content: "{" } }],
@@ -399,7 +410,9 @@ describe("createOpenAiCompatibleLlm", () => {
       const events: LlmCallEvent[] = [];
       const { logger, warnings, debug } = recorder();
       const llm = createOpenAiCompatibleLlm({ ...config, logger, onCall: (e) => void events.push(e) }, client);
-      await llm.chat(messages, { json: true, label: "expand", reasoningEffort: "low", maxCompletionTokens: 4096 });
+      await expect(
+        llm.chat(messages, { json: true, label: "expand", reasoningEffort: "low", maxCompletionTokens: 4096 }),
+      ).rejects.toBeInstanceOf(TruncatedOutputError);
       expect(events).toEqual([
         expect.objectContaining({
           label: "expand",
@@ -413,7 +426,7 @@ describe("createOpenAiCompatibleLlm", () => {
         }),
       ]);
       expect(debug).toHaveLength(1);
-      expect(warnings).toEqual(["llm reply truncated at max_completion_tokens"]);
+      expect(warnings).toEqual(["llm reply hit the output ceiling"]);
     });
 
     it("never lets a throwing usage observer fail the call", async () => {

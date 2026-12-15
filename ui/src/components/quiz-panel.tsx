@@ -4,6 +4,7 @@ import { useState } from "react";
 import { submitQuizAttempt } from "../lib/api-client";
 import type { PublicQuizQuestion, QuizAttemptResponse } from "../lib/contract";
 import { friendlyError } from "../lib/friendly-error";
+import { safeHref } from "../lib/safe-href";
 
 type Phase =
   | { kind: "answering" }
@@ -95,9 +96,9 @@ export function QuizPanel({ nodeId, questions }: { nodeId: string; questions: re
               {outcome === undefined ? null : (
                 <p className="text-xs leading-relaxed text-subtle">
                   {outcome.explanation}{" "}
-                  {/^https?:\/\//.test(outcome.evidenceUrl) ? (
+                  {safeHref(outcome.evidenceUrl) !== undefined ? (
                     <a
-                      href={outcome.evidenceUrl}
+                      href={safeHref(outcome.evidenceUrl)}
                       target="_blank"
                       rel="noreferrer noopener"
                       className="font-medium text-gold-ink hover:underline"

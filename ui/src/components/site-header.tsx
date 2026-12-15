@@ -10,6 +10,8 @@ import { AccountButton } from "./account-button";
 const TABS = [
   { href: "/", label: "Learn" },
   { href: "/codex", label: "My library" },
+  // C156: personal API keys for the MCP endpoint.
+  { href: "/keys", label: "API keys" },
 ] as const;
 
 function isActive(pathname: string, href: string): boolean {

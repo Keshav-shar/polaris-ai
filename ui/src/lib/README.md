@@ -30,3 +30,16 @@
 
 **Phase C:** `api-client.ts` adds `submitQuizAttempt`, `markLessonRead`, `saveLessonFeedback`; `contract.ts`
 re-exports the types from `progress.schema.ts` and `feedback.schema.ts`.
+
+**Phase 11S / 10.11 (2026-11-10):**
+- `safe-href.ts` - `safeHref(value)`: http(s)-only, the UI's own gate before a server URL becomes an `href`.
+- `tree-merge.ts` - `flattenFull`, `mergeChanged`, `nest`: the client half of tree deltas (merge by id, sibling order
+  kept, a node with an unknown parent waits).
+- Both are tested with Node's own runner (`npm --prefix ui test`, `*.test.mjs` beside the module; C67 is now partly closed).
+- `api-client.ts` gains `pollTree(runId, since)` (full or delta), `getEstimate(maxDepth?)` and `boostLesson(nodeId)`. The
+  two polled reads use `cache: "no-cache"`, so the browser revalidates with If-None-Match and an unchanged poll is a 304.
+- `contract.ts` also re-exports `TreeDeltaResponse`, `FlatTreeNode`, `BuildEstimate` and `BoostResponse` (types only).
+
+**C156:** `api-client.ts` gains `listApiKeys`, `createApiKey`, `revokeApiKey`, `mcpUrl`; `request` returns undefined on
+204. `contract.ts` re-exports `ApiKeySummary`, `ApiKeysResponse`, `CreatedApiKey`. `friendly-error.ts` knows
+`api_key_limit`, `api_key_not_found`, `service_misconfigured`.

@@ -10,6 +10,7 @@ import type {
 import { LLM, REASONING_EFFORTS } from "../../config/constants";
 import { QuotaExhaustedError } from "../../domain/errors/quota-exhausted.error";
 import { TransportUnavailableError } from "../../domain/errors/transport-unavailable.error";
+import { TruncatedOutputError } from "../../domain/errors/truncated-output.error";
 import type { Logger } from "../../shared/logger";
 import { createLimiter } from "./concurrency";
 import type { ModelPacer } from "./model-pacer";
@@ -191,6 +192,12 @@ export function createOpenAiCompatibleLlm(
               continue;
             }
             const classified = classifyLlmError(error);
+            // On a call that reasons at medium or more, a refused JSON reply is the output ceiling far more often than a
+            // bad sample (C133): re-rolling at the same effort would hit it again, so the generator gets to retry at
+            // low. A low/none call (expand) keeps the C70 re-roll below.
+            if (classified.jsonGenerationFailed === true && (effort === "medium" || effort === "high")) {
+              throw new TruncatedOutputError(options.label ?? "unlabelled", config.model, undefined, "provider-json");
+            }
             if (classified.requestsPerMinuteLimit !== undefined) {
               config.pacer?.observeRequestsPerMinute(classified.requestsPerMinuteLimit);
             }
@@ -231,14 +238,18 @@ export function createOpenAiCompatibleLlm(
             // Usage accounting is an observer; it must never fail the call it is observing.
           }
           if (event.finishReason === "length") {
-            // A cap bit. Loud, because a cap set too low would otherwise look like a model
-            // that keeps returning broken JSON (the repair loop would quietly pay for it).
-            config.logger?.warn("llm reply truncated at max_completion_tokens", {
+            // The output ceiling bit - our cap if one was sent, else the provider's own (3,072 tokens on Groq's
+            // gpt-oss, reasoning included, measured 2026-11-10, C133). The text is a cut-off JSON object: raised as
+            // its own error so nothing tries to parse or repair it (TruncatedOutputError).
+            config.logger?.warn("llm reply hit the output ceiling", {
               model: config.model,
               label: event.label,
               maxCompletionTokens: body.max_completion_tokens,
               completionTokens: event.completionTokens,
+              reasoningTokens: event.reasoningTokens,
+              reasoningEffort: effort,
             });
+            throw new TruncatedOutputError(event.label, config.model, event.completionTokens);
           }
           // An empty completion is a contract violation, not a transport blip to retry.
           const content = choice?.message.content;

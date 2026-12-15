@@ -7,6 +7,7 @@ import { createApp } from "../../../../src/interfaces/http/app";
 import { createTreesRouter } from "../../../../src/interfaces/http/routes/trees.routes";
 import { createLogger } from "../../../../src/shared/logger";
 import { buildHarness, type HarnessOptions } from "../../../fixtures/build-harness";
+import { createEstimateBuild } from "../../../../src/application/use-cases/estimate-build.use-case";
 
 // The whole construction path behind the real routes, with a fake expander in place of the LLM: the
 // offline twin of the Phase 7 Verify step (curl POST, then poll GET until the run leaves `constructing`).
@@ -25,6 +26,7 @@ async function serve(options: HarnessOptions = {}) {
       },
       getTree: () => harness.getTree,
       setRunVisibility: () => harness.setRunVisibility,
+      estimateBuild: () => createEstimateBuild({ maxNodesPerRun: 500 }),
     }),
   );
   const app = createApp({
@@ -100,8 +102,9 @@ describe("tree build over HTTP", () => {
   });
 
   it("refuses a second build while the first is still constructing", async () => {
-    // A slow expander keeps the first run in flight long enough for the second POST to land on it.
-    const { baseUrl } = await serve({ maxDepth: 2, breadth: 2, delayMs: 30, maxConcurrentRuns: 1 });
+    // A slow expander keeps the first run in flight long enough for the second POST to land on it - 250 ms per
+    // node, not 30: under a loaded full-suite run the second POST arrived after a 30 ms build had finished.
+    const { baseUrl } = await serve({ maxDepth: 2, breadth: 2, delayMs: 250, maxConcurrentRuns: 1 });
 
     const first = await start(baseUrl, { prompt: "photosynthesis" });
     expect(first.status).toBe(202);

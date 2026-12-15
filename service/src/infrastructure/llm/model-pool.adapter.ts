@@ -2,6 +2,7 @@ import type { ChatMessage, ChatOptions, ChatPriority, LlmPort } from "../../appl
 import { LLM_PRIORITY_LANES, MODEL_POOL } from "../../config/constants";
 import { QuotaExhaustedError } from "../../domain/errors/quota-exhausted.error";
 import { TransportUnavailableError } from "../../domain/errors/transport-unavailable.error";
+import { TruncatedOutputError } from "../../domain/errors/truncated-output.error";
 import { sha256Hex } from "../../shared/ids";
 import type { Logger } from "../../shared/logger";
 import { createPriorityLimiter, type Priority, type PriorityLimiter } from "./concurrency";
@@ -210,6 +211,9 @@ export function createModelPoolLlm({
         lastError = error;
         // Already diagnosed by the member adapter; re-wrapping would nest the same sentence twice.
         if (error instanceof TransportUnavailableError) throw error;
+        // The reply reached the output ceiling (C133). Another member at the same effort hits the same ceiling, so
+        // rotating here would spend ~3,000 tokens per member to learn nothing; the structured generator decides.
+        if (error instanceof TruncatedOutputError) throw error;
         if (error instanceof QuotaExhaustedError) {
           // Which limit, so a halted run says whether tokens or requests ran out (C119).
           lastDailyLimit = error.limit ?? lastDailyLimit;

@@ -40,3 +40,5 @@
 
 **Phase 13:** `article-draft.port.ts` (A23); `NodeStatePort.claimArticle(nodeId, lease?)` + `recordError` /
 `lastError` (A18, A22); `RunStatePort.halt` (A16); `StallRequeuePort` in `node-queue.port.ts` (A15).
+
+**C156:** `api-key.port.ts` - `ApiKeyPort` (`create`, `listActive`, `countActive`, `revoke`, `resolve` by hash).

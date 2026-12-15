@@ -1,0 +1,78 @@
+# Phase 11S (security.md, deployment.md §CI). Free on a public repo; ~5 min per push on a private one (2,000 min/month).
+# docs:check is NOT here: docs/ is gitignored, so CI cannot see it (Q5 closed 2026-11-10, C150).
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  service:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: service
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: service/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      # Unit tests only: no network, every port faked. tests/integration skips itself without SUPABASE_TEST_URL.
+      - run: npm test
+      - run: npm run build:lambdas
+      - run: npm audit --audit-level=high
+
+  ui:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            ui/package-lock.json
+            service/package-lock.json
+      # ui/src/lib/contract.ts type-imports service/src/domain/schemas, which need service's zod to resolve.
+      - run: npm ci
+        working-directory: service
+      - run: npm ci
+        working-directory: ui
+      - run: npm run typecheck
+        working-directory: ui
+      - run: npm test
+        working-directory: ui
+      # Placeholder public env: a build must not depend on real values (they are inlined at deploy time on Vercel).
+      - run: npm run build
+        working-directory: ui
+        env:
+          NEXT_PUBLIC_API_URL: https://api.example.invalid
+          NEXT_PUBLIC_SUPABASE_URL: https://project.example.invalid
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: placeholder-anon-key
+          NEXT_TELEMETRY_DISABLED: "1"
+      - run: npm audit --audit-level=high
+        working-directory: ui
+
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # The whole history, so a key committed and later deleted is still found. Image pinned to a release tag.
+      - name: gitleaks
+        run: >
+          docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.18.4
+          detect --source /repo --redact --verbose --exit-code 1

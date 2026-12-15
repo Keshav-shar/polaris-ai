@@ -17,6 +17,9 @@ const BY_CODE: Record<string, string> = {
   service_unavailable: "Polaris can't reach one of its services right now.",
   // Reads hit this too (a lesson page, C143), so it must not say "save".
   storage_not_ready: "Polaris isn't fully set up yet, so this isn't available right now.",
+  api_key_limit: "You have the most API keys allowed. Revoke one to create another.",
+  api_key_not_found: "That key no longer exists.",
+  service_misconfigured: "Polaris isn't fully set up yet, so this isn't available right now.",
 };
 
 // True when the right next step is to sign in, so a page can offer the link next to the message.

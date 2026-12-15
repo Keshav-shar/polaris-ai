@@ -21,3 +21,6 @@
 **Design notes:**
 - Construction is always BFS in causal order (a child is enqueued after its parent finishes; no level barrier, `docs/traversal-algorithm.md`). The v2 priority-queue engine with BFS/DFS/Custom plans is superseded; see `docs/conflicts.md` C02 and C30 (deferred).
 - `TAPER_LAYERS = 2` counts the last two layers **including** the leaf: `depth === maxDepth - 1` → taper, `depth === maxDepth` → leaf (zero children). Since C99 a leaf is never expanded: its parent (the taper node) writes it, so `leaf` only matters for a stray message. E.g. maxDepth 5 → 0-3 normal, 4 taper, 5 leaf.
+
+**C157:** `find-topics.ts` - `findTopics(candidates, query, limit)`: pure ranking of a map's topics for MCP `find_lesson`
+(topic words x3, brief words x1, the whole phrase in a topic +5; ties to the shallower lesson).

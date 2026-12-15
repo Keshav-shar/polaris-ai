@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { TerminalStatus } from "../../application/ports/node-state.port";
-import type { StoredNode, TreeRepositoryPort } from "../../application/ports/tree-repository.port";
+import type { StoredNode, TreeChanges, TreeRepositoryPort } from "../../application/ports/tree-repository.port";
 import type { TreeNode } from "../../domain/schemas/node.schema";
 import type { NodeMessage } from "../../domain/schemas/queue-message.schema";
 import { check } from "./postgres-error";
@@ -24,6 +24,8 @@ const NodeRow = z.object({
 type NodeRow = z.infer<typeof NodeRow>;
 
 const ChildRow = NodeRow.pick({ id: true, topic: true, brief: true, status: true });
+const Stamp = z.object({ updated_at: z.string().min(1) });
+const ChangedRow = NodeRow.extend(Stamp.shape);
 
 const NODE_COLUMNS = "id, run_id, parent_id, path, topic, depth, brief, status, article_status, article_failure_reason";
 
@@ -107,6 +109,45 @@ export function createPostgresTreeRepository(db: Db): TreeRepositoryPort {
         ...(row.article_failure_reason === null ? {} : { articleFailureReason: row.article_failure_reason }),
         children,
       };
+    },
+
+    async getTreeChanges(runId, since): Promise<TreeChanges> {
+      // The (run_id, updated_at) index from 0018; sibling order kept by seq, as in the full read.
+      const result = await nodes()
+        .select(`${NODE_COLUMNS}, updated_at`)
+        .eq("run_id", runId)
+        .gt("updated_at", since)
+        .order("seq", { ascending: true });
+      check("nodes.getTreeChanges", result);
+      const rows = (result.data ?? []).map((raw) => ChangedRow.parse(raw));
+      let cursor: string | null = null;
+      for (const row of rows) {
+        if (cursor === null || Date.parse(row.updated_at) > Date.parse(cursor)) cursor = row.updated_at;
+      }
+      return {
+        nodes: rows.map((row) => ({
+          id: row.id,
+          parentId: row.parent_id,
+          topic: row.topic,
+          depth: row.depth,
+          brief: row.brief,
+          status: row.status,
+          ...(row.article_status === null ? {} : { articleStatus: row.article_status }),
+          ...(row.article_failure_reason === null ? {} : { articleFailureReason: row.article_failure_reason }),
+        })),
+        cursor,
+      };
+    },
+
+    async lastChange(runId) {
+      const result = await nodes()
+        .select("updated_at")
+        .eq("run_id", runId)
+        .order("updated_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      check("nodes.lastChange", result);
+      return result.data === null ? null : Stamp.parse(result.data).updated_at;
     },
 
     async getTree(runId) {

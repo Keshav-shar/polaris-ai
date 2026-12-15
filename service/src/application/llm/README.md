@@ -12,3 +12,8 @@
 
 **Design notes:**
 - The concurrency limiter and the OpenAI-compatible client live in `infrastructure/llm`, not here.
+
+**C133 (2026-11-10, C152):** `structured.ts` retries a `TruncatedOutputError` ONCE at reasoning effort `low`, with the same
+messages and no repair turn; a call already at `low`/`none` has no fallback. A repair turn quotes the invalid reply only
+when it is <= `LLM.REPAIR_ECHO_MAX_CHARS`, otherwise it re-asks with the error alone (capped at `LLM.REPAIR_ERROR_MAX_CHARS`).
+Quoting a ~2,500-token writer reply had pushed every writer repair past Groq's 8,000 TPM (413).

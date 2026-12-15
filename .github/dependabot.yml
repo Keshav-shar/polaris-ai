@@ -1,0 +1,20 @@
+# Phase 11S: weekly dependency PRs for both manifests and for the workflow actions.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /service
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      aws-sdk:
+        patterns: ["@aws-sdk/*"]
+  - package-ecosystem: npm
+    directory: /ui
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

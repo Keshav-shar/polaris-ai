@@ -10,11 +10,11 @@ node_modules/
 # Environment and secrets
 .env
 .env.*
-.env.example
+# Example files carry names and placeholders only (C149); every filled copy above stays ignored.
+!.env*.example
 
 # Build output
 dist/
-infra/
 build/
 .next/
 out/
@@ -24,9 +24,6 @@ next-env.d.ts
 .temp/
 # Test and coverage
 coverage/
-e2e/
-fixtures/
-integration/
 # Logs
 *.log
 npm-debug.log*

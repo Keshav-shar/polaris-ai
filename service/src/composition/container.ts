@@ -1,4 +1,10 @@
 import type { AuthVerifierPort } from "../application/ports/auth-verifier.port";
+import {
+  createManageApiKeys,
+  createResolveApiKey,
+  type ManageApiKeys,
+  type ResolveApiKey,
+} from "../application/use-cases/api-keys.use-case";
 import type { BoostArticle } from "../application/use-cases/boost-article.use-case";
 import type { GetNode } from "../application/use-cases/get-node.use-case";
 import type { GetTree } from "../application/use-cases/get-tree.use-case";
@@ -10,9 +16,12 @@ import type { SetRunVisibility } from "../application/use-cases/set-run-visibili
 import type { StartTreeBuild } from "../application/use-cases/start-tree-build.use-case";
 import { type Env, isLlmConfigured } from "../config/env";
 import { StorageNotReadyError } from "../domain/errors/storage-not-ready.error";
+import { randomBytes } from "node:crypto";
+import { randomUuid } from "../shared/ids";
 import type { Logger } from "../shared/logger";
 import { createAuthVerifierFromEnv } from "./auth";
 import { createAwsKickoffInfra } from "./aws-infra";
+import { createEstimateBuild, type EstimateBuild } from "../application/use-cases/estimate-build.use-case";
 import { type BuildStack, createBuildStack } from "./build-stack";
 import { createReadStack, type ReadStack } from "./read-stack";
 import { createStorageFromEnv } from "./storage";
@@ -32,6 +41,10 @@ export type ApiContainer = {
   authRequired: boolean;
   // undefined when auth is off. Built eagerly: it needs no LLM, only the Supabase URL.
   authVerifier: AuthVerifierPort | undefined;
+  // Personal API keys (C156): eager and LLM-free like the verifier, so /mcp authenticates even when the build stack
+  // cannot be built.
+  resolveApiKey: ResolveApiKey;
+  manageApiKeys(): ManageApiKeys;
   // QUEUE_MODE=memory + Postgres: halts runs a previous process left building, which can never finish now that
   // its queues are gone. Resolves how many were halted; call once at startup. A no-op with memory storage.
   recoverInterruptedRuns(): Promise<number>;
@@ -42,6 +55,8 @@ export type ApiContainer = {
   startTreeBuild(): StartTreeBuild;
   // Read path: never starts the worker, so a halted run keeps reading as halted.
   getTree(): GetTree;
+  // Pure arithmetic over MAX_NODES_PER_RUN: needs no stack, no LLM, no storage (Phase 10.11).
+  estimateBuild(): EstimateBuild;
   // Read path, same rule: listing runs must not start a build.
   listRuns(): ListRuns;
   getNode(): GetNode;
@@ -63,6 +78,13 @@ export function createContainer(env: Env, logger: Logger): ApiContainer {
   // Built once, eagerly and LLM-free, so the startup sweep and the stack share the same stores.
   const storage = createStorageFromEnv(env);
   const authVerifier = createAuthVerifierFromEnv(env);
+  const estimator = createEstimateBuild({ maxNodesPerRun: env.MAX_NODES_PER_RUN });
+  const resolveApiKey = createResolveApiKey({ apiKeys: storage.apiKeys });
+  const manageApiKeys = createManageApiKeys({
+    apiKeys: storage.apiKeys,
+    ids: { next: randomUuid },
+    randomBytes: (size) => randomBytes(size),
+  });
 
   // Memoized only on success: fixing service/.env and sending another request then works without a restart.
   const built = (): ReadStack => {
@@ -84,6 +106,11 @@ export function createContainer(env: Env, logger: Logger): ApiContainer {
     llmConfigured: env.QUEUE_MODE === "sqs" || isLlmConfigured(env),
     authRequired: storage.kind === "postgres",
     authVerifier,
+    resolveApiKey,
+
+    manageApiKeys() {
+      return manageApiKeys;
+    },
 
     async checkStorage() {
       if (storage.kind !== "postgres") return;
@@ -114,6 +141,10 @@ export function createContainer(env: Env, logger: Logger): ApiContainer {
 
     getTree() {
       return built().getTree;
+    },
+
+    estimateBuild() {
+      return estimator;
     },
 
     listRuns() {

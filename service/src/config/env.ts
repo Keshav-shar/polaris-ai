@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MAX_CONCURRENT_RUNS, MAX_NODES_PER_RUN, REASONING_EFFORTS, USER_LIMITS, WORKER } from "./constants";
+import { HTTP_EDGE, MAX_CONCURRENT_RUNS, MCP, MAX_NODES_PER_RUN, REASONING_EFFORTS, USER_LIMITS, WORKER } from "./constants";
 
 export class EnvError extends Error {
   override readonly name = "EnvError";
@@ -33,6 +33,13 @@ const EnvSchema = z
     CORS_ORIGIN: withDefault(z.url(), "http://localhost:3000"),
     LOG_LEVEL: withDefault(z.enum(["debug", "info", "warn", "error"]), "info"),
     QUEUE_MODE: withDefault(z.enum(["memory", "sqs"]), "memory"),
+    // Proxy hops in front of Express whose X-Forwarded-For is trusted for the client address (rate limits). 0 locally;
+    // 1 on Vercel, which sets the header itself. Above 0 the API also sends HSTS, since a proxy there terminates https.
+    TRUST_PROXY: withDefault(z.coerce.number().int().min(0).max(5), "0"),
+    RATE_LIMIT_TREES_PER_MIN: withDefault(z.coerce.number().int().min(1).max(1000), String(HTTP_EDGE.TREES_PER_MINUTE)),
+    RATE_LIMIT_WRITES_PER_MIN: withDefault(z.coerce.number().int().min(1).max(10_000), String(HTTP_EDGE.WRITES_PER_MINUTE)),
+    // POST /mcp per client address per minute (C157); each call is one tool.
+    RATE_LIMIT_MCP_PER_MIN: withDefault(z.coerce.number().int().min(1).max(10_000), String(MCP.CALLS_PER_MINUTE)),
 
     // ONE provider (docs/conflicts.md C93, reversing C49/C58/C59): the OpenAI-compatible endpoint of a
     // Groq account. The only switching left is between that account's MODELS, which the pool below does.
@@ -175,6 +182,9 @@ const EnvSchema = z
   });
 
 export type Env = z.infer<typeof EnvSchema>;
+
+// Every variable the service reads, for tools that check an env FILE for typos (scripts/lambda-env.ts).
+export const ENV_NAMES: readonly string[] = Object.keys(EnvSchema.shape);
 
 export type RotationPolicy = "off" | "exhaustion" | "throttle" | "round-robin";
 

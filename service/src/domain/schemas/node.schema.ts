@@ -95,3 +95,17 @@ export const TreeNode = z.object({
   },
 });
 export type TreeNode = z.infer<typeof TreeNode>;
+
+// One node WITHOUT its children, plus its parent's id: the unit of a tree delta (Phase 10.11). A client holding the
+// nested tree merges these by id; the order rows arrive in is the order siblings are shown in.
+export const FlatTreeNode = z.object({
+  id: z.uuid(),
+  parentId: z.uuid().nullable(),
+  topic: z.string(),
+  depth: z.number().int().min(0),
+  brief: z.string(),
+  status: TreeNodeStatus,
+  articleStatus: ArticleWriteStatus.optional(),
+  articleFailureReason: z.string().optional(),
+});
+export type FlatTreeNode = z.infer<typeof FlatTreeNode>;

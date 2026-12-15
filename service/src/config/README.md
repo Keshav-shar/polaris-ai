@@ -15,3 +15,11 @@ are required TOGETHER (half a pair is refused) and `supabaseEnv(env)` returns th
 **Design notes:**
 - Values live here only. `docs/traversal-algorithm.md` names the construction constants and says what each does; `npm run docs:check` fails when a doc quotes a stale value.
 - Queue settings that live in AWS (visibility timeout, max receives, W) are documented in `docs/aws-retrofit.md`; `QUEUE.MAX_RECEIVES` mirrors the redrive policy so the local worker behaves the same.
+
+**2026-11-10:** `constants.ts` gains `HTTP_EDGE` (rate limits, key cap, request timeout, HSTS age; 11S), `TREE_DELTA` and
+`ESTIMATE_ARTICLES_PER_MINUTE` (10.11), and `LLM.REPAIR_ECHO_MAX_CHARS` / `REPAIR_ERROR_MAX_CHARS` (C152).
+`MODEL_POOL.ADMISSION_OUTPUT_TOKENS` was re-measured at 500 (C152). `env.ts` gains `TRUST_PROXY`,
+`RATE_LIMIT_TREES_PER_MIN` and `RATE_LIMIT_WRITES_PER_MIN`, and exports `ENV_NAMES` (every variable read, for the
+example-file test and `scripts/lambda-env.ts`).
+
+**2026-12-02:** `API_KEYS` (C156), `MCP` (C157); env `RATE_LIMIT_MCP_PER_MIN`.

@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { startTree } from "../lib/api-client";
+import { getEstimate, startTree } from "../lib/api-client";
+import type { BuildEstimate } from "../lib/contract";
 import { friendlyError, needsSignIn } from "../lib/friendly-error";
 
 const PROMPT_MAX_LENGTH = 500; // TreeRequestBody: z.string().trim().min(1).max(500)
@@ -38,6 +39,19 @@ export function TopicForm({
   const [signInFirst, setSignInFirst] = useState(false);
   // The toast's text: a started map, plus how many old maps the stored-map cap removed to make room.
   const [toast, setToast] = useState<string | undefined>(undefined);
+  // Phase 10.11: what the chosen depth costs, before anything is spent. "auto" prices the default depth.
+  const [estimate, setEstimate] = useState<BuildEstimate | undefined>(undefined);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getEstimate(depth === "auto" ? undefined : Number(depth), controller.signal)
+      .then(setEstimate)
+      // Only a hint: when the API is unreachable the form still works, just without the numbers.
+      .catch(() => {
+        if (!controller.signal.aborted) setEstimate(undefined);
+      });
+    return () => controller.abort();
+  }, [depth]);
 
   useEffect(() => {
     if (toast === undefined) return;
@@ -122,6 +136,13 @@ export function TopicForm({
           <p className="mt-2 text-[11px] text-faint">
             Deeper maps have more lessons and take longer to build. Start small if you just want the basics.
           </p>
+          {estimate === undefined ? null : (
+            <p data-testid="build-estimate" className="mt-1 text-[11px] text-subtle">
+              {depth === "auto" ? `At the default depth (${estimate.maxDepth}): ` : ""}up to {estimate.nodes} lessons, usually
+              ready in about {estimate.minutes.low === estimate.minutes.high ? estimate.minutes.low : `${estimate.minutes.low}-${estimate.minutes.high}`}{" "}
+              minute{estimate.minutes.high === 1 ? "" : "s"}.
+            </p>
+          )}
         </div>
 
         <button

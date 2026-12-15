@@ -19,6 +19,8 @@ const EXPECTED: readonly { table: string; column?: string; migration: string }[]
   { table: "usage_daily", column: "insights_generated", migration: "0015" },
   { table: "article_drafts", migration: "0016" },
   { table: "evidence", column: "provider", migration: "0017" },
+  { table: "nodes", column: "updated_at", migration: "0018" },
+  { table: "api_keys", migration: "0019" },
 ];
 
 // What is missing, as "<table>[.<column>] (<migration>)" strings; [] when the schema is complete. One `limit 0`

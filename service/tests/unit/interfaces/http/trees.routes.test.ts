@@ -9,10 +9,11 @@ import { QuotaExhaustedError } from "../../../../src/domain/errors/quota-exhaust
 import { RunInProgressError } from "../../../../src/domain/errors/run-in-progress.error";
 import { RunNotFoundError } from "../../../../src/domain/errors/run-not-found.error";
 import { StructuredOutputError } from "../../../../src/domain/errors/structured-output.error";
-import { ApiError, StartTreeResponse, TreeResponse } from "../../../../src/domain/schemas/api.schema";
+import { ApiError, BuildEstimate, StartTreeResponse, TreeResponse } from "../../../../src/domain/schemas/api.schema";
 import { createApp } from "../../../../src/interfaces/http/app";
 import { createTreesRouter, type TreesRoutesDeps } from "../../../../src/interfaces/http/routes/trees.routes";
 import { createLogger } from "../../../../src/shared/logger";
+import { createEstimateBuild } from "../../../../src/application/use-cases/estimate-build.use-case";
 
 const runId = "11111111-1111-4111-8111-111111111111";
 
@@ -39,10 +40,11 @@ async function serve(deps: Partial<TreesRoutesDeps> = {}): Promise<string> {
     "/trees",
     createTreesRouter({
       startTreeBuild: deps.startTreeBuild ?? (() => ({ execute: async () => ({ runId }) })),
-      getTree: deps.getTree ?? (() => ({ execute: async () => treeResponse })),
+      getTree: deps.getTree ?? (() => ({ execute: async () => treeResponse, executeSince: async () => treeResponse })),
       setRunVisibility:
         deps.setRunVisibility ??
         (() => ({ execute: async (id, visibility) => ({ runId: id, visibility }) })),
+      estimateBuild: deps.estimateBuild ?? (() => createEstimateBuild({ maxNodesPerRun: 500 })),
     }),
   );
   const app = createApp({
@@ -183,7 +185,7 @@ describe("GET /api/trees/:runId", () => {
 
   it("rejects a malformed run id with 400 before it reaches the repository", async () => {
     const execute = vi.fn<GetTree["execute"]>(async () => treeResponse);
-    const baseUrl = await serve({ getTree: () => ({ execute }) });
+    const baseUrl = await serve({ getTree: () => ({ execute, executeSince: async () => treeResponse }) });
     const res = await fetch(`${baseUrl}/api/trees/not-a-uuid`);
 
     expect(res.status).toBe(400);
@@ -193,6 +195,9 @@ describe("GET /api/trees/:runId", () => {
   it("returns 404 for a well-formed but unknown run id", async () => {
     const baseUrl = await serve({
       getTree: () => ({
+        executeSince: async () => {
+          throw new RunNotFoundError(runId);
+        },
         execute: async () => {
           throw new RunNotFoundError(runId);
         },
@@ -202,5 +207,35 @@ describe("GET /api/trees/:runId", () => {
 
     expect(res.status).toBe(404);
     expect(ApiError.parse(await res.json()).error.code).toBe("run_not_found");
+  });
+
+  it("routes ?since to executeSince, validates it, and marks the response revalidate-only (10.11)", async () => {
+    const since = vi.fn<GetTree["executeSince"]>(async () => treeResponse);
+    const baseUrl = await serve({ getTree: () => ({ execute: async () => treeResponse, executeSince: since }) });
+    const cursor = "2026-11-10T00:00:00.123456+00:00";
+    const ok = await fetch(`${baseUrl}/api/trees/${runId}?since=${encodeURIComponent(cursor)}`);
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get("cache-control")).toBe("private, no-cache");
+    expect(since).toHaveBeenCalledWith(runId, cursor, undefined);
+    const bad = await fetch(`${baseUrl}/api/trees/${runId}?since=yesterday`);
+    expect(bad.status).toBe(400);
+  });
+
+  it("answers an unchanged poll with 304 and no body, via the ETag (10.11)", async () => {
+    const baseUrl = await serve();
+    const first = await fetch(`${baseUrl}/api/trees/${runId}`);
+    const etag = first.headers.get("etag");
+    expect(etag).not.toBeNull();
+    const second = await fetch(`${baseUrl}/api/trees/${runId}`, { headers: { "If-None-Match": etag ?? "" } });
+    expect(second.status).toBe(304);
+    expect(await second.text()).toBe("");
+  });
+
+  it("GET /api/trees/estimate prices a depth without a run id, and bounds it (10.11)", async () => {
+    const baseUrl = await serve();
+    const res = await fetch(`${baseUrl}/api/trees/estimate?maxDepth=2`);
+    expect(res.status).toBe(200);
+    expect(BuildEstimate.parse(await res.json())).toMatchObject({ maxDepth: 2, nodes: 31, expandCalls: 6 });
+    expect((await fetch(`${baseUrl}/api/trees/estimate?maxDepth=99`)).status).toBe(400);
   });
 });

@@ -1,0 +1,47 @@
+# Local parity for the AWS build path (Phase 13, C109). Containers are for local runs and CI only - never hosting.
+#
+#   docker compose -f infra/local/compose.yaml up -d          # emulators only (ElasticMQ + DynamoDB Local)
+#   npm --prefix service run aws:local                        # create PolarisNodes + the queues with redrive
+#   docker compose -f infra/local/compose.yaml --profile app up --build   # + api and worker containers
+#
+# The app profile reads service/.env and needs Supabase in it (api and worker are separate processes, so their
+# permanent stores must be shared). The single-process check needs no Supabase: npm --prefix service run smoke:aws-local
+name: polaris-local
+
+services:
+  sqs:
+    image: softwaremill/elasticmq-native:1.6.11
+    ports: ["9324:9324", "9325:9325"]
+
+  dynamodb:
+    image: amazon/dynamodb-local:2.6.1
+    command: ["-jar", "DynamoDBLocal.jar", "-inMemory", "-sharedDb"]
+    ports: ["8000:8000"]
+
+  api:
+    profiles: ["app"]
+    build: { context: ../../service }
+    command: ["npx", "tsx", "src/interfaces/http/server.ts"]
+    env_file: ../../service/.env
+    environment: &aws-local
+      QUEUE_MODE: sqs
+      AWS_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: local
+      AWS_SECRET_ACCESS_KEY: local
+      AWS_ENDPOINT_URL_SQS: http://sqs:9324
+      AWS_ENDPOINT_URL_DYNAMODB: http://dynamodb:8000
+      NODES_TABLE_NAME: PolarisNodes
+      NODE_EXPAND_QUEUE_URL: http://sqs:9324/000000000000/polaris-node-expand
+      ARTICLE_WRITE_QUEUE_URL: http://sqs:9324/000000000000/polaris-article-write
+      ARTICLE_PRIORITY_QUEUE_URL: http://sqs:9324/000000000000/polaris-article-write-priority
+      INSIGHT_QUEUE_URL: http://sqs:9324/000000000000/polaris-insight-refresh
+    ports: ["4000:4000"]
+    depends_on: [sqs, dynamodb]
+
+  worker:
+    profiles: ["app"]
+    build: { context: ../../service }
+    command: ["npx", "tsx", "scripts/sqs-poller.ts"]
+    env_file: ../../service/.env
+    environment: *aws-local
+    depends_on: [sqs, dynamodb]

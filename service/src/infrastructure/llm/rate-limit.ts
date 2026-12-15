@@ -13,6 +13,8 @@ export type LlmErrorClass = {
   dailyLimit?: "tokens" | "requests";
   // Set on a per-minute 429 that states the model's requests/minute limit, which Groq says nowhere else (C130).
   requestsPerMinuteLimit?: number;
+  // Set on Groq's `400 json_validate_failed`: the provider refused the MODEL's own JSON (C70; C133 for long replies).
+  jsonGenerationFailed?: true;
 };
 
 // Groq: "... on tokens per day (TPD): Limit 200000 ..." / "... on requests per day (RPD) ...".
@@ -143,7 +145,7 @@ export function classifyLlmError(error: unknown): LlmErrorClass {
   // and dead-letters. Re-rolling usually succeeds; in a model pool another member usually succeeds at
   // once. Every OTHER 400 stays fatal - a malformed request would fail identically on every retry.
   if (status === 400 && errorCode(shape.error) === "json_validate_failed") {
-    return { kind: "retryable", status, detail };
+    return { kind: "retryable", status, detail, jsonGenerationFailed: true };
   }
   // A bad key must never burn retries or queue redeliveries.
   if (status === 401 || status === 403) return { kind: "fatal", status, detail };

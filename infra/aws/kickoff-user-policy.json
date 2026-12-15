@@ -1,0 +1,20 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "Kickoff",
+      "Effect": "Allow",
+      "Action": "sqs:SendMessage",
+      "Resource": [
+        "arn:aws:sqs:<REGION>:<ACCOUNT_ID>:polaris-node-expand",
+        "arn:aws:sqs:<REGION>:<ACCOUNT_ID>:polaris-article-write-priority"
+      ]
+    },
+    {
+      "Sid": "MarkBoosted",
+      "Effect": "Allow",
+      "Action": "dynamodb:UpdateItem",
+      "Resource": "arn:aws:dynamodb:<REGION>:<ACCOUNT_ID>:table/PolarisNodes"
+    }
+  ]
+}

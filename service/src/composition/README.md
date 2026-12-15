@@ -36,3 +36,9 @@
 for the Lambdas, `createAwsKickoffInfra` for Express: queues + node state only); `worker-container.ts`
 (`createWorkerContainer`: SSM secrets over the env, then the core stack on AWS infra; `getWorkerContainer` memoized on
 success; `createLambdaHandlers`). `container.ts` under `QUEUE_MODE=sqs` builds the read stack and no worker.
+
+**Phase 11S / 14 (2026-11-10):** `http-app.ts` - `createHttpApp(env, logger, version)`: container + `/api` router (auth,
+trees, runs, nodes) + `createApp` with the edge options from env (`TRUST_PROXY`, `RATE_LIMIT_*`), and `startup()` (the
+schema probe, then halting runs a restart interrupted). Shared by `interfaces/http/server.ts` and `service/api/index.ts`.
+`secrets.ts` now also exports `SECRET_ENV_NAMES` (the names `secretValues` reads). `worker-container.ts` builds its logger
+after the env, with `secretValues`, so SSM-supplied secrets are scrubbed too.

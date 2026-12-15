@@ -36,3 +36,10 @@ All written in Phase 2 (schema first):
 C138), `insight.schema.ts` (`LearnerProfile`, `LearnerInsight`, `InsightMessage`, C139; no transform, because it is
 also the strict response schema). `NodeMessage`, `NodeContext` and `ArticleContext` gained an optional `learner`.
 `progress.schema.ts` and `feedback.schema.ts` are type-imported by `ui/src/lib/contract.ts`.
+
+**Phase 10.11 (2026-11-10):** `node.schema.ts` - `FlatTreeNode` (a node without children, plus `parentId`).
+`api.schema.ts` - `TreeQuery` (`since`, an ISO cursor, bounded), `TreeResponse.cursor?`, `TreeDeltaResponse` (`changed`
++ `cursor`), `EstimateQuery` and `BuildEstimate`.
+
+**C156:** `api-key.schema.ts` - `API_KEY_PATTERN`, `CreateApiKeyBody` (strict, bounded name), `ApiKeyIdParams`,
+`ApiKeySummary`, `CreatedApiKey`, `ApiKeysResponse`.

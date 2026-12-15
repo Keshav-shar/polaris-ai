@@ -43,3 +43,13 @@ transition; `get-tree` falls back to it when live counters are gone.
 cap). `get-node` no longer sends the answer key and adds the caller's progress + feedback; `get-tree` adds the
 caller's per-node markers; `start-tree-build` reads the owner's insight (no LLM call) onto the root message;
 `halt-run` takes `onRunFinished`. Node-scoped use-cases share `application/tree/readable-node.ts`.
+
+**Phase 10.11 (2026-11-10, C153):** `estimate-build.use-case.ts` - `createEstimateBuild({ maxNodesPerRun })`: what a depth
+costs (`estimateCalls` + a minutes range from `ESTIMATE_ARTICLES_PER_MINUTE`). Pure, so it never reads or calls an LLM.
+`get-tree.use-case.ts` gained `executeSince(runId, since, caller)`: a delta (`TreeDeltaResponse`) while the run is still
+changing, re-read `TREE_DELTA.OVERLAP_MS` before the cursor, and a full answer once it is finished. `execute` is unchanged
+except for the `cursor` it hands out on a changing run.
+
+**C156 (2026-12-02):** `api-keys.use-case.ts` - `createManageApiKeys({ apiKeys, ids, randomBytes })` (create with the
+`API_KEYS.MAX_PER_USER` cap and the plaintext returned once, list, revoke owner-only) and `createResolveApiKey({ apiKeys })`
+(format check, SHA-256, owner as a `Caller`). The MCP tools (C157) reuse the existing use-cases unchanged.

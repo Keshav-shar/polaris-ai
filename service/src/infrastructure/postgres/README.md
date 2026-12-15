@@ -34,3 +34,10 @@ missing; called by `container.checkStorage()` at startup. `postgres-error.ts` ex
 counts `42703` (undefined column) as a missing schema.
 
 **Phase 13:** `article-draft.repository.ts` (`article_drafts`, `put_article_draft`; validated in and out).
+
+**Phase 10.11 (2026-11-10):** `tree.repository.ts` gains `getTreeChanges(runId, since)` (rows with `updated_at > since`,
+sibling order by `seq`, on index `(run_id, updated_at)`) and `lastChange(runId)`. Needs migration 0018; `schema-probe.ts`
+names `nodes.updated_at` when it is missing.
+
+**C156:** `api-key.repository.ts` - `api_keys` (0019); `resolve` is the `resolve_api_key` RPC. `schema-probe.ts` names
+`api_keys` when 0019 is missing.

@@ -1,0 +1,44 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ConsumeQueues",
+      "Effect": "Allow",
+      "Action": ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:GetQueueAttributes", "sqs:ChangeMessageVisibility"],
+      "Resource": [
+        "arn:aws:sqs:<REGION>:<ACCOUNT_ID>:polaris-node-expand",
+        "arn:aws:sqs:<REGION>:<ACCOUNT_ID>:polaris-article-write",
+        "arn:aws:sqs:<REGION>:<ACCOUNT_ID>:polaris-article-write-priority",
+        "arn:aws:sqs:<REGION>:<ACCOUNT_ID>:polaris-insight-refresh",
+        "arn:aws:sqs:<REGION>:<ACCOUNT_ID>:polaris-node-expand-dlq",
+        "arn:aws:sqs:<REGION>:<ACCOUNT_ID>:polaris-article-write-dlq"
+      ]
+    },
+    {
+      "Sid": "SendWork",
+      "Effect": "Allow",
+      "Action": "sqs:SendMessage",
+      "Resource": [
+        "arn:aws:sqs:<REGION>:<ACCOUNT_ID>:polaris-node-expand",
+        "arn:aws:sqs:<REGION>:<ACCOUNT_ID>:polaris-article-write",
+        "arn:aws:sqs:<REGION>:<ACCOUNT_ID>:polaris-article-write-priority",
+        "arn:aws:sqs:<REGION>:<ACCOUNT_ID>:polaris-insight-refresh"
+      ]
+    },
+    {
+      "Sid": "NodeState",
+      "Effect": "Allow",
+      "Action": ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem"],
+      "Resource": "arn:aws:dynamodb:<REGION>:<ACCOUNT_ID>:table/PolarisNodes"
+    },
+    {
+      "Sid": "Secrets",
+      "Effect": "Allow",
+      "Action": "ssm:GetParametersByPath",
+      "Resource": [
+        "arn:aws:ssm:<REGION>:<ACCOUNT_ID>:parameter/polaris",
+        "arn:aws:ssm:<REGION>:<ACCOUNT_ID>:parameter/polaris/*"
+      ]
+    }
+  ]
+}

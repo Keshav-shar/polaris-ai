@@ -2,6 +2,7 @@ import type { ArticleDraftPort } from "../application/ports/article-draft.port";
 import type { ArticleRepositoryPort } from "../application/ports/article-repository.port";
 import type { EvidenceRepositoryPort } from "../application/ports/evidence-repository.port";
 import type { ExpansionCachePort } from "../application/ports/expansion-cache.port";
+import type { ApiKeyPort } from "../application/ports/api-key.port";
 import type { FeedbackPort } from "../application/ports/feedback.port";
 import type { InsightPort } from "../application/ports/insight.port";
 import type { ProgressPort } from "../application/ports/progress.port";
@@ -14,6 +15,7 @@ import { createMemoryArticleDraftStore } from "../infrastructure/memory/memory-a
 import { createMemoryArticleRepository } from "../infrastructure/memory/memory-article.repository";
 import { createMemoryEvidenceRepository } from "../infrastructure/memory/memory-evidence.repository";
 import { createMemoryExpansionCache } from "../infrastructure/memory/memory-expansion-cache.store";
+import { createMemoryApiKeyStore } from "../infrastructure/memory/memory-api-key.store";
 import { createMemoryFeedbackStore } from "../infrastructure/memory/memory-feedback.store";
 import { createMemoryInsightStore } from "../infrastructure/memory/memory-insight.store";
 import { createMemoryProgressStore } from "../infrastructure/memory/memory-progress.store";
@@ -25,6 +27,7 @@ import { createPostgresArticleDraftRepository } from "../infrastructure/postgres
 import { createPostgresArticleRepository } from "../infrastructure/postgres/article.repository";
 import { createPostgresEvidenceRepository } from "../infrastructure/postgres/evidence.repository";
 import { createPostgresExpansionCache } from "../infrastructure/postgres/expansion-cache.store";
+import { createPostgresApiKeyRepository } from "../infrastructure/postgres/api-key.repository";
 import { createPostgresFeedbackRepository } from "../infrastructure/postgres/feedback.repository";
 import { createPostgresInsightRepository } from "../infrastructure/postgres/insight.repository";
 import { createPostgresProgressRepository } from "../infrastructure/postgres/progress.repository";
@@ -56,6 +59,8 @@ export type Storage = {
   // The writer's stored draft when node state lives in DynamoDB (A14, A23). The memory node-state store keeps the
   // draft on its own item and never reads this.
   articleDrafts: ArticleDraftPort;
+  // Personal API keys for /mcp (C156): hashes only.
+  apiKeys: ApiKeyPort;
 };
 
 export function createMemoryStorage(): Storage {
@@ -73,6 +78,7 @@ export function createMemoryStorage(): Storage {
     feedback: createMemoryFeedbackStore(),
     insights: createMemoryInsightStore(),
     articleDrafts: createMemoryArticleDraftStore(),
+    apiKeys: createMemoryApiKeyStore(),
   };
 }
 
@@ -96,5 +102,6 @@ export function createStorageFromEnv(env: Env): Storage {
     feedback: createPostgresFeedbackRepository(db),
     insights: createPostgresInsightRepository(db),
     articleDrafts: createPostgresArticleDraftRepository(db),
+    apiKeys: createPostgresApiKeyRepository(db),
   };
 }

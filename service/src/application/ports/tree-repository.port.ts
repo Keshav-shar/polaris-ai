@@ -1,4 +1,4 @@
-import type { TreeNode } from "../../domain/schemas/node.schema";
+import type { FlatTreeNode, TreeNode } from "../../domain/schemas/node.schema";
 import type { NodeMessage } from "../../domain/schemas/queue-message.schema";
 import type { TerminalStatus } from "./node-state.port";
 
@@ -24,6 +24,10 @@ export type StoredNode = {
   children: readonly { nodeId: string; topic: string; brief: string; status: StoredNodeStatus }[];
 };
 
+// A delta read (Phase 10.11): rows whose VISIBLE state changed after a moment, flat and in sibling order, plus the
+// newest change stamp among them (null when none). Stamps are ISO strings, compared only by the store that made them.
+export type TreeChanges = { nodes: FlatTreeNode[]; cursor: string | null };
+
 // The permanent tree store: in memory now, Postgres from Phase 12.
 export type TreeRepositoryPort = {
   // Rule 6. Upsert keyed on message.nodeId, so replaying a message changes nothing.
@@ -40,6 +44,11 @@ export type TreeRepositoryPort = {
   // Nested from parentId links. EVERY node is included, whatever its status - a partially built tree is
   // the point (docs/conflicts.md C54). null only when the run has no rows at all.
   getTree(runId: string): Promise<TreeNode | null>;
+  // Phase 10.11. `since` is an ISO timestamp; a row counts as changed when its topic, brief, status or article state
+  // moved after it - a redelivered upsert that changes nothing does not count (migration 0018's trigger).
+  getTreeChanges(runId: string, since: string): Promise<TreeChanges>;
+  // The newest change stamp of any of the run's rows, null when it has none: the cursor a full read hands out.
+  lastChange(runId: string): Promise<string | null>;
 
   // One node with its children's ids, topics, BRIEFS and STATUSES. The article pass needs the statuses, because
   // "failed construction nodes get no article" (docs/aws-retrofit.md) and NodeState.completedChildIds

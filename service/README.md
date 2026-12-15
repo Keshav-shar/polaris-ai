@@ -60,3 +60,7 @@ Why: the construction and article passes must be testable with fake agents and z
 7. The design doc's IAM role omits `sqs:GetQueueAttributes`, `sqs:ChangeMessageVisibility` and CloudWatch Logs; its visibility timeout (2-3×) is below AWS guidance (6×); on-demand DynamoDB is not free. Use the amended values in `docs/aws-retrofit.md`. (`infrastructure/aws`, `infrastructure/dynamodb`, `docs/setup.md`)
 
 Items that applied only to the superseded v2 design (teaching-agent FK order, `config_hash`, superadmin RLS, Step Functions transitions) are recorded in `docs/conflicts.md`.
+
+**Phase 14 (2026-11-10):** `api/` holds the Vercel function entry (`api/index.ts`) and `vercel.json` its rewrite. Env
+examples, one per target: `.env.example` (local), `.env.vercel.example` (Express on Vercel) and `.env.lambda.example`
+(the Lambdas). `npm run aws:lambda-env` turns a filled `.env.lambda` into Lambda's env JSON. `engines` pins Node 22.

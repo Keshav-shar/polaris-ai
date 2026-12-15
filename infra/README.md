@@ -1,6 +1,6 @@
 # infra/
 
-**Purpose:** Infrastructure notes. There is no IaC: (`docs/setup.md` → "AWS setup"), as the design doc intends. Local Docker parity (not hosting) lives in `local/` from Phase 13 (C109).
+**Purpose:** Infrastructure notes. There is no IaC: you create the AWS resources by hand (`docs/setup.md` → "AWS setup"), as the design doc intends. `aws/` holds the JSON documents those CLI commands read (C148). Local Docker parity (not hosting) lives in `local/` from Phase 13 (C109).
 
 **May depend on:** Nothing.
 
@@ -17,3 +17,6 @@
 **Built (Phase 13, 2026-11-07):** `local/compose.yaml` - ElasticMQ 1.6.11 + DynamoDB Local 2.6.1 by default, `api` +
 `worker` under the `app` profile; the table and queues are created by `npm --prefix service run aws:local`, not an
 init container. See `docs/setup.md` "Local AWS parity".
+
+**Added 2026-11-10 (C148):** `aws/` - IAM policies, budget and queue attributes as CLI input files, with placeholders. These are
+documents, not a provisioning script.

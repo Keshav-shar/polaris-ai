@@ -1,0 +1,6 @@
+{
+  "BudgetName": "polaris-1-usd",
+  "BudgetLimit": { "Amount": "1", "Unit": "USD" },
+  "TimeUnit": "MONTHLY",
+  "BudgetType": "COST"
+}

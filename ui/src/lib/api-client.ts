@@ -1,5 +1,11 @@
 import type {
   ApiError,
+  ApiKeySummary,
+  ApiKeysResponse,
+  CreatedApiKey,
+  BoostResponse,
+  BuildEstimate,
+  FlatTreeNode,
   HealthResponse,
   LessonFeedback,
   LessonFeedbackBody,
@@ -13,6 +19,7 @@ import type {
   StartTreeResponse,
   TreeNode,
   TreeNodeStatus,
+  TreeDeltaResponse,
   TreeResponse,
   VisibilityResponse,
 } from "./contract";
@@ -140,12 +147,16 @@ async function failureFrom(res: Response): Promise<ApiClientError> {
 
 // Every request carries the signed-in user's access token when there is one (C105). The API decides what a
 // caller may do; an anonymous request still reads anything that is not private.
-async function request(path: string, init: RequestInit): Promise<unknown> {
+// `revalidate` is for the polled reads (Phase 10.11): the browser keeps the last answer and asks with If-None-Match,
+// so an unchanged poll costs a 304 with no body. Everything else is never cached.
+async function request(path: string, init: RequestInit, options: { revalidate?: boolean } = {}): Promise<unknown> {
   const token = await accessToken();
   const headers = new Headers(init.headers);
   if (token !== undefined) headers.set("Authorization", `Bearer ${token}`);
-  const res = await fetch(`${apiBaseUrl}${path}`, { ...init, headers, cache: "no-store" });
+  const res = await fetch(`${apiBaseUrl}${path}`, { ...init, headers, cache: options.revalidate === true ? "no-cache" : "no-store" });
   if (!res.ok) throw await failureFrom(res);
+  // 204: done, nothing to read (revoking a key).
+  if (res.status === 204) return undefined;
   return res.json();
 }
 
@@ -176,9 +187,69 @@ export async function startTree(
 }
 
 export async function getTree(runId: string, signal?: AbortSignal): Promise<TreeResponse> {
-  const body = await request(`/api/trees/${encodeURIComponent(runId)}`, { signal });
-  if (!isTreeResponse(body)) throw new Error("The tree endpoint returned an unexpected body");
+  const body = await pollTree(runId, undefined, signal);
+  if ("changed" in body) throw new Error("The tree endpoint returned a delta to a full read");
   return body;
+}
+
+// Phase 10.11: with a cursor from the last answer, a run that is still changing answers only what changed.
+export async function pollTree(
+  runId: string,
+  since: string | undefined,
+  signal?: AbortSignal,
+): Promise<TreeResponse | TreeDeltaResponse> {
+  const query = since === undefined ? "" : `?since=${encodeURIComponent(since)}`;
+  const body = await request(`/api/trees/${encodeURIComponent(runId)}${query}`, { signal }, { revalidate: true });
+  if (isTreeDelta(body) || isTreeResponse(body)) return body;
+  throw new Error("The tree endpoint returned an unexpected body");
+}
+
+function isFlatNode(value: unknown): value is FlatTreeNode {
+  return (
+    isRecord(value) &&
+    typeof value.id === "string" &&
+    (value.parentId === null || typeof value.parentId === "string") &&
+    typeof value.topic === "string" &&
+    typeof value.depth === "number" &&
+    typeof value.brief === "string" &&
+    isOneOf(value.status, NODE_STATUSES)
+  );
+}
+
+function isTreeDelta(value: unknown): value is TreeDeltaResponse {
+  return (
+    isRecord(value) &&
+    isRecord(value.run) &&
+    isStats(value.stats) &&
+    typeof value.cursor === "string" &&
+    Array.isArray(value.changed) &&
+    value.changed.every(isFlatNode)
+  );
+}
+
+// Before a build (Phase 10.11): what a depth costs. Pure arithmetic on the server - no read, no LLM call.
+export async function getEstimate(maxDepth: number | undefined, signal?: AbortSignal): Promise<BuildEstimate> {
+  const query = maxDepth === undefined ? "" : `?maxDepth=${maxDepth}`;
+  const body = await request(`/api/trees/estimate${query}`, { signal });
+  if (
+    !isRecord(body) ||
+    typeof body.nodes !== "number" ||
+    typeof body.expandCalls !== "number" ||
+    typeof body.writerCalls !== "number" ||
+    !isRecord(body.minutes) ||
+    typeof body.minutes.low !== "number" ||
+    typeof body.minutes.high !== "number"
+  ) {
+    throw new Error("The estimate endpoint returned an unexpected body");
+  }
+  return body as BuildEstimate;
+}
+
+// Moves this lesson to the front of the writing queue (C128). No LLM call; idempotent.
+export async function boostLesson(nodeId: string, signal?: AbortSignal): Promise<BoostResponse> {
+  const body = await request(`/api/nodes/${encodeURIComponent(nodeId)}/boost`, { method: "POST", signal });
+  if (!isRecord(body) || typeof body.status !== "string") throw new Error("The boost endpoint returned an unexpected body");
+  return body as BoostResponse;
 }
 
 function isRunSummary(value: unknown): value is RunSummary {
@@ -196,7 +267,7 @@ function isRunSummary(value: unknown): value is RunSummary {
 // One call for the reader: the node, its article and its questions. Before this endpoint existed the
 // reader had to list runs and walk every tree to find one node.
 export async function getNode(nodeId: string, signal?: AbortSignal): Promise<NodeResponse> {
-  const body = await request(`/api/nodes/${encodeURIComponent(nodeId)}`, { signal });
+  const body = await request(`/api/nodes/${encodeURIComponent(nodeId)}`, { signal }, { revalidate: true });
   if (!isRecord(body) || !isRecord(body.node)) {
     throw new Error("The node endpoint returned an unexpected body");
   }
@@ -228,6 +299,43 @@ export async function setRunVisibility(runId: string, visibility: RunVisibility)
     throw new Error("Sharing a map returned an unexpected body");
   }
   return { runId: body.runId, visibility: body.visibility };
+}
+
+// Personal API keys for the MCP endpoint (C156). Signed in only; the plaintext key arrives once, in createApiKey's answer.
+export const mcpUrl = `${apiBaseUrl}/mcp`;
+
+function isKeySummary(value: unknown): value is ApiKeySummary {
+  return (
+    isRecord(value) &&
+    typeof value.id === "string" &&
+    typeof value.name === "string" &&
+    typeof value.prefix === "string" &&
+    typeof value.createdAt === "string" &&
+    (value.lastUsedAt === null || typeof value.lastUsedAt === "string")
+  );
+}
+
+export async function listApiKeys(signal?: AbortSignal): Promise<ApiKeysResponse> {
+  const body = await request("/api/keys", { signal });
+  if (!isRecord(body) || !Array.isArray(body.keys) || !body.keys.every(isKeySummary) || typeof body.max !== "number") {
+    throw new Error("The keys endpoint returned an unexpected body");
+  }
+  return { keys: body.keys, max: body.max };
+}
+
+export async function createApiKey(name: string): Promise<CreatedApiKey> {
+  const body = await request("/api/keys", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name }),
+  });
+  const key = isRecord(body) ? body.key : undefined;
+  if (!isKeySummary(body) || typeof key !== "string") throw new Error("Creating a key returned an unexpected body");
+  return { ...body, key };
+}
+
+export async function revokeApiKey(keyId: string): Promise<void> {
+  await request(`/api/keys/${encodeURIComponent(keyId)}`, { method: "DELETE" });
 }
 
 // Scored by the service (C106): the answer key arrives in this response, never with the question. Works signed out

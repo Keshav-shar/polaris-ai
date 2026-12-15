@@ -56,6 +56,56 @@ export const HTTP_RETRY_AFTER = {
   TRANSPORT_SECONDS: 15,
 } as const;
 
+// --- Personal API keys for the MCP endpoint (C156) ---
+export const API_KEYS = {
+  // Active keys one learner may hold; revoke one to make room.
+  MAX_PER_USER: 5,
+  PREFIX: "pk_",
+  // 32 random bytes -> 43 base64url characters after the prefix: unguessable, so a plain SHA-256 is the right hash.
+  SECRET_BYTES: 32,
+  // How much of a key the library shows to tell keys apart ("pk_AbCd1234"); never enough to use it.
+  DISPLAY_CHARS: 11,
+  NAME_MAX_CHARS: 60,
+} as const;
+
+// --- MCP endpoint (C157) ---
+export const MCP = {
+  // Calls per client address per minute on POST /mcp, its own bucket beside the HTTP API's.
+  CALLS_PER_MINUTE: 60,
+  // Topics find_lesson returns at most.
+  FIND_RESULTS: 5,
+  FIND_QUERY_MAX_CHARS: 200,
+} as const;
+
+// --- Tree polling (Phase 10.11, api-contract.md) ---
+export const TREE_DELTA = {
+  // A delta re-reads this far back before the cursor, so a row whose write committed just after a read is still
+  // sent next time. Re-sent rows are merged by id, so the only cost is a few repeated nodes for a few seconds.
+  OVERLAP_MS: 5_000,
+  CURSOR_MAX_CHARS: 40,
+} as const;
+
+// Pre-build estimate (GET /api/trees/estimate). Articles are the slow half (one writer call each, ~10x an expansion's
+// tokens), so the time range is lessons / measured throughput: 10.1 measured ~6 articles/min on one writer pool, and
+// a shared or rate-limited day is slower. Shown to learners as "about N-M minutes", never as a promise.
+export const ESTIMATE_ARTICLES_PER_MINUTE = { SLOW: 3, FAST: 8 } as const;
+
+// --- HTTP edge (Phase 11S, security.md) ---
+// Per-IP token buckets, in-process. A bucket holds `perMinute` tokens and refills continuously, so a burst of that
+// size is allowed and then one request per (60 / perMinute) s. On Vercel each instance has its own buckets, so these
+// are a speed bump against one noisy client; the per-USER caps in Postgres (USER_LIMITS, C105) are the hard limit.
+export const HTTP_EDGE = {
+  // POST /api/trees. Each accepted POST starts a build (one expand call per interior node + one writer call per node).
+  TREES_PER_MINUTE: 5,
+  // Every other write route (boost, quiz attempts, progress, feedback, visibility). None spends an LLM call.
+  WRITES_PER_MINUTE: 60,
+  // Distinct client addresses remembered at once; the least recently seen is forgotten first.
+  RATE_LIMIT_MAX_KEYS: 10_000,
+  // No route builds in-request (C100), so a request still open after this is stuck on a dependency.
+  REQUEST_TIMEOUT_MS: 10_000,
+  HSTS_MAX_AGE_SECONDS: 31_536_000,
+} as const;
+
 // --- Queue and in-flight state (mirror the SQS redrive policy and batch limit; see docs/aws-retrofit.md) ---
 export const QUEUE = {
   MAX_RECEIVES: 3,
@@ -87,6 +137,12 @@ export const TEMPERATURE_BY_LABEL: Readonly<Record<string, number>> = { "expand-
 
 export const LLM = {
   MAX_REPAIR_ATTEMPTS: 2,
+  // A repair turn quotes the invalid reply back only when it is this short. A writer reply is ~2,500 tokens, and
+  // quoting it put every writer repair past Groq's 8,000 tokens/minute (the 413s of C133); a long reply is instead
+  // re-asked from the start with only the error, so the prompt stays the size it was.
+  REPAIR_ECHO_MAX_CHARS: 2_000,
+  // The validation error quoted to the model, bounded so one bad reply cannot grow the prompt either.
+  REPAIR_ERROR_MAX_CHARS: 1_000,
   // The adapter owns the retry loop (the SDK runs with maxRetries: 0), so it can classify a 429 before
   // spending an attempt on it: a daily quota fails fast, a burst limit backs off. docs/conflicts.md C50.
   MAX_RETRIES: 6,
@@ -142,10 +198,11 @@ export const MODEL_POOL = {
   // Rough prompt-size estimate for the token-headroom check: characters per token. Deliberately coarse - the
   // provider's own 429 stays authoritative; this only stops a request that would plainly not fit.
   CHARS_PER_TOKEN: 4,
-  // What Groq adds for the reply when it decides whether a request fits the minute: with no completion cap a
-  // request is estimated at about prompt + 1,700 tokens (measured 2026-10-07, C112). Leaving it out let the
-  // pacer admit writer calls Groq then refused ("Used 7700, Requested 4113", seen live 2026-10-14, C130).
-  ADMISSION_OUTPUT_TOKENS: 1_700,
+  // What Groq adds for the reply when it decides whether a request fits the minute. Re-measured 2026-11-10 (C133)
+  // with the exact prompt count from a 1-token call: an uncapped request of 6,641 prompt tokens was estimated at
+  // 7,135 (and 10,782 -> 11,275), i.e. prompt + ~494. The 1,700 of 2026-10-07 (C112) over-held the pacer. Leaving
+  // it out entirely let the pacer admit calls Groq then refused ("Used 7700, Requested 4113", C130).
+  ADMISSION_OUTPUT_TOKENS: 500,
 } as const;
 
 // Who goes first when LLM work queues for a slot (C129, C130): a scroll a learner is waiting on, then

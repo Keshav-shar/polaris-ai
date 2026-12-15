@@ -68,3 +68,13 @@
 from the response (the questions arrive without them); `lesson-feedback.tsx` (signed in: a thumb + closed tags,
 saved on each click); `scroll-reader.tsx` marks a written lesson read once per open when signed in;
 `tree-directory.tsx` shows the reader's ✓ read / best quick-check score per topic. No `/progress` page (C140).
+
+**Phase 10.11 (2026-11-10):** `build-progress.tsx` - the phase label, the "layer N of M" line and two bars (topics mapped,
+lessons written), shown while a run is building. `run-panel.tsx` polls with a cursor and merges deltas (`tree-merge.ts`),
+and its error offers "Try again". `scroll-reader.tsx` boosts a queued lesson once, re-reads that one node every 5 s (at
+most 120 times) until it is written, offers "Try again" on a failed load, and passes every source link through
+`safeHref`. `topic-form.tsx` shows the estimate for the chosen depth (`GET /api/trees/estimate`). `quiz-panel.tsx` uses
+`safeHref`.
+
+**C156 (2026-12-02):** `api-keys-panel.tsx` - create a key (shown once, copy), list by prefix with last use, revoke, and
+the `claude mcp add` snippet for `${NEXT_PUBLIC_API_URL}/mcp`. Rendered by `app/keys/page.tsx`; "API keys" in the header.

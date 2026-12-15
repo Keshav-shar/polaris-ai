@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ApiClientError, getNode, markLessonRead } from "../lib/api-client";
+import { ApiClientError, boostLesson, getNode, markLessonRead } from "../lib/api-client";
 import type { NodeResponse } from "../lib/contract";
 import { friendlyError } from "../lib/friendly-error";
 import { useSession } from "../lib/use-session";
@@ -10,6 +10,7 @@ import { ArticleBody, readingMinutes } from "./article-body";
 import { EmptyState } from "./empty-state";
 import { LessonFeedbackPanel } from "./lesson-feedback";
 import { QuizPanel } from "./quiz-panel";
+import { safeHref } from "../lib/safe-href";
 
 type State =
   | { kind: "loading" }
@@ -18,10 +19,16 @@ type State =
   | { kind: "error"; message: string };
 
 const LINK = "font-medium text-gold-ink hover:underline";
+// Phase 10.11: a queued lesson is moved to the front once, then this one node is re-read until it is written. Each
+// read is a 304 with no body while nothing changed. Bounded, so a tab left open on a stalled map stops asking.
+const WAIT_POLL_MS = 5_000;
+const WAIT_MAX_POLLS = 120;
 
 // One lesson: the article, its sources, its quick check, and where it sits in the map.
 export function ScrollReader({ nodeId }: { nodeId: string }) {
   const [state, setState] = useState<State>({ kind: "loading" });
+  // Bumped by "Try again", which re-runs the load.
+  const [attempt, setAttempt] = useState(0);
   const session = useSession();
   const signedIn = session.status === "signed-in";
   const written = state.kind === "found" && state.data.article !== null;
@@ -51,7 +58,36 @@ export function ScrollReader({ nodeId }: { nodeId: string }) {
       });
 
     return () => controller.abort();
-  }, [nodeId]);
+  }, [nodeId, attempt]);
+
+  // Not written yet and not failed: ask for it first, then watch this one lesson until it arrives.
+  const waiting = state.kind === "found" && state.data.article === null && state.data.articleFailureReason === undefined;
+  useEffect(() => {
+    if (!waiting) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let polls = 0;
+    // Best effort and free (no LLM call, C128): a refused boost still leaves the lesson in its normal place.
+    boostLesson(nodeId, controller.signal).catch(() => undefined);
+    const poll = (): void => {
+      polls += 1;
+      getNode(nodeId, controller.signal)
+        .then((data) => {
+          if (controller.signal.aborted) return;
+          if (data.article !== null || data.articleFailureReason !== undefined) setState({ kind: "found", data });
+          else if (polls < WAIT_MAX_POLLS) timer = setTimeout(poll, WAIT_POLL_MS);
+        })
+        .catch(() => {
+          // A dropped read is retried on the same schedule; the page already shows the lesson's place.
+          if (!controller.signal.aborted && polls < WAIT_MAX_POLLS) timer = setTimeout(poll, WAIT_POLL_MS);
+        });
+    };
+    timer = setTimeout(poll, WAIT_POLL_MS);
+    return () => {
+      controller.abort();
+      if (timer !== undefined) clearTimeout(timer);
+    };
+  }, [nodeId, waiting]);
 
   if (state.kind === "loading") {
     return (
@@ -63,7 +99,14 @@ export function ScrollReader({ nodeId }: { nodeId: string }) {
 
   if (state.kind === "error") {
     return (
-      <EmptyState title="This lesson didn't load">
+      <EmptyState
+        title="This lesson didn't load"
+        action={
+          <button type="button" onClick={() => setAttempt((n) => n + 1)} className={`cursor-pointer ${LINK}`}>
+            Try again
+          </button>
+        }
+      >
         <p>{state.message}</p>
       </EmptyState>
     );
@@ -129,7 +172,10 @@ export function ScrollReader({ nodeId }: { nodeId: string }) {
           </EmptyState>
         ) : article === null ? (
           <EmptyState title="This lesson is still being written">
-            <p>Lessons are written from the top of the map down. Check back in a moment.</p>
+            <p role="status" aria-live="polite">
+              We&apos;ve moved it to the front of the queue. This page will show it as soon as it&apos;s ready - no need
+              to refresh.
+            </p>
           </EmptyState>
         ) : (
           <section aria-label="Lesson" className="parchment-card space-y-4 rounded-2xl p-6 md:p-8">
@@ -140,9 +186,13 @@ export function ScrollReader({ nodeId }: { nodeId: string }) {
                 <ol className="mt-2 space-y-1.5">
                   {article.citations.map((citation, i) => (
                     <li key={`${i}-${citation.url}`} className="text-[11px] leading-relaxed text-subtle">
-                      <a href={citation.url} target="_blank" rel="noreferrer noopener" className={LINK}>
-                        [{i + 1}]
-                      </a>{" "}
+                      {safeHref(citation.url) === undefined ? (
+                        <span>[{i + 1}]</span>
+                      ) : (
+                        <a href={safeHref(citation.url)} target="_blank" rel="noreferrer noopener" className={LINK}>
+                          [{i + 1}]
+                        </a>
+                      )}{" "}
                       {citation.claim}
                     </li>
                   ))}

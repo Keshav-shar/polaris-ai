@@ -13,6 +13,7 @@ import {
 } from "../../../../src/infrastructure/llm/model-pool.adapter";
 import { fakeClock } from "../../../fixtures/fake-clock";
 import { fakeLogger } from "../../../fixtures/fake-generate";
+import { TruncatedOutputError } from "../../../../src/domain/errors/truncated-output.error";
 
 // A member that fails `failTimes` times with `failWith`, then answers. Records every prompt it saw, so a
 // test can prove exactly which model served which call.
@@ -62,6 +63,15 @@ function pool(
 }
 
 describe("createModelPoolLlm", () => {
+  it("passes a reply cut at the output ceiling straight up instead of re-sending it to every member (C133)", async () => {
+    const a = member("a", "from a", new TruncatedOutputError("writer", "a", 3072));
+    const b = member("b", "from b");
+    const llm = pool([a, b]);
+    await expect(ask(llm)).rejects.toBeInstanceOf(TruncatedOutputError);
+    // The other member, at the same effort, would hit the same ceiling: nothing is spent on it.
+    expect(b.calls).toEqual([]);
+  });
+
   it("answers from the lead and never touches the others while it works", async () => {
     const a = member("a", "from a");
     const b = member("b", "from b");

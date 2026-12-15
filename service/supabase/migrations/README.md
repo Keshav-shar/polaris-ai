@@ -36,3 +36,8 @@
 - Verified 2026-11-01 by applying all 12 to PGlite (Postgres in WASM, `ltree` + `pgcrypto`) and exercising every
   RPC, the trigger, RLS flags, grants and the auth-user cascade; not yet applied to a real Supabase stack. 0013-0015 verified the same way on 2026-11-07 (PGlite 0.3.14 ships no
   `pgcrypto`; nothing here needs it, `gen_random_uuid()` is core).
+- `0018_nodes_updated_at.sql` (Phase 10.11) — `nodes.updated_at` (clock_timestamp), stamped by the `nodes_touch` trigger
+  only when a visible field changes, plus index `(run_id, updated_at)`: the `?since=` delta read
+
+- `0019_api_keys.sql` (C156) - `api_keys` (hashes only, RLS on, grants revoked) + `resolve_api_key(hash)` (service_role
+  only; stamps `last_used_at` at most hourly)

@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "skills": {
+    "explain-architecture": {
+      "source": "Wahab901278/claude-explain-architecture",
+      "sourceType": "github",
+      "skillPath": "skills/explain-architecture/SKILL.md",
+      "computedHash": "a86b46bdb19c99c5269247eda1775c840cc4b25028b4f05560b03e46e009b952"
+    }
+  }
+}

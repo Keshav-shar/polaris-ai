@@ -13,3 +13,8 @@ See the sub-folders; this folder holds no files of its own.
 
 **Design notes:**
 - `AGENTS.md`: this Next version has breaking changes; read `node_modules/next/dist/docs/` before writing Next code.
+
+**2026-11-10:** `next.config.mjs` sends a CSP (connect-src = the configured API + Supabase origins), HSTS, `nosniff`,
+`DENY` framing, a Referrer-Policy and a Permissions-Policy, with `poweredByHeader: false` (11S). `npm run typecheck` is
+`next typegen && tsc --noEmit`, so it works on a clean checkout without `next-env.d.ts`. `npm test` runs the Node-runner
+tests in `src/lib/`. Vercel: `docs/deployment.md` → "Vercel".

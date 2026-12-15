@@ -6,6 +6,7 @@ import { loadSsmParameters } from "../infrastructure/aws/ssm-secrets";
 import { createLogger, type Logger } from "../shared/logger";
 import { type AwsInfra, createAwsInfra } from "./aws-infra";
 import { type CoreStack, createCoreStack } from "./build-stack";
+import { secretValues } from "./secrets";
 import { createStorageFromEnv, type Storage } from "./storage";
 
 export type WorkerContainer = { core: CoreStack; infra: AwsInfra; logger: Logger };
@@ -17,12 +18,13 @@ export async function createWorkerContainer(
   source: Record<string, string | undefined>,
   options: { storage?: Storage; logger?: Logger } = {},
 ): Promise<WorkerContainer> {
-  const logger = options.logger ?? createLogger();
   const prefix = source.SSM_PARAMETER_PREFIX;
   const region = source.AWS_REGION;
   // Read once per cold start (C108); SecureString values never reach a log line.
   const secrets = prefix !== undefined && prefix !== "" && region !== undefined ? await loadSsmParameters({ region, prefix }) : {};
   const env = parseEnv({ ...source, ...secrets });
+  // After the env: the logger scrubs every secret by VALUE, including the ones SSM just supplied (11S).
+  const logger = options.logger ?? createLogger({ level: env.LOG_LEVEL, secrets: secretValues(env) });
   const storage = options.storage ?? createStorageFromEnv(env);
   const infra = createAwsInfra(env, storage, logger);
   return { core: createCoreStack(env, logger, { storage, infra }), infra, logger };

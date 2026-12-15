@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { MAX_DEPTH_CEILING, RUNS_LIST_LIMIT } from "../../config/constants";
+import { MAX_DEPTH_CEILING, RUNS_LIST_LIMIT, TREE_DELTA } from "../../config/constants";
 import { Article } from "./article.schema";
-import { TreeNode } from "./node.schema";
+import { FlatTreeNode, TreeNode } from "./node.schema";
 import { LessonFeedback } from "./feedback.schema";
 import { NodeProgress, PublicQuiz, RunProgress } from "./progress.schema";
 import { RunStats, RunStatus, RunVisibility } from "./run.schema";
@@ -46,6 +46,30 @@ export type StartTreeResponse = z.infer<typeof StartTreeResponse>;
 // keeps a malformed id from reaching the repository at all.
 export const RunIdParams = z.object({ runId: z.uuid() });
 export type RunIdParams = z.infer<typeof RunIdParams>;
+
+// GET /api/trees/:runId?since=<cursor> (Phase 10.11). The cursor is the `cursor` of an earlier response - an ISO
+// timestamp - and is only ever echoed back, never interpreted by the client. Bounded like every other string.
+export const TreeQuery = z.object({
+  since: z.iso.datetime({ offset: true }).max(TREE_DELTA.CURSOR_MAX_CHARS).optional(),
+});
+export type TreeQuery = z.infer<typeof TreeQuery>;
+
+// GET /api/trees/estimate?maxDepth= (Phase 10.11): what a build of that depth costs, before it is started. Pure
+// arithmetic, no LLM call and no read. Omitted maxDepth = DEFAULT_MAX_DEPTH, the same rule kickoff applies.
+export const EstimateQuery = z.object({
+  maxDepth: z.coerce.number().int().min(1).max(MAX_DEPTH_CEILING).optional(),
+});
+export type EstimateQuery = z.infer<typeof EstimateQuery>;
+
+export const BuildEstimate = z.object({
+  maxDepth: z.number().int().min(1).max(MAX_DEPTH_CEILING),
+  nodes: z.number().int().min(1),
+  expandCalls: z.number().int().min(1),
+  writerCalls: z.number().int().min(1),
+  // A RANGE, because the binding limit is the provider's per-minute budget, which other runs share.
+  minutes: z.object({ low: z.number().int().min(1), high: z.number().int().min(1) }),
+});
+export type BuildEstimate = z.infer<typeof BuildEstimate>;
 
 // Re-exported so the UI contract keeps a single import site; defined in run.schema.ts with the Run record.
 export { RunStats, RunStatus, RunVisibility };
@@ -138,5 +162,17 @@ export const TreeResponse = z.object({
   stats: RunStats,
   // The signed-in reader's read/quiz state per node they have touched (C106); absent for an anonymous reader.
   progress: RunProgress.optional(),
+  // Present while the run is still changing (constructing / constructed) and has rows: pass it back as `?since=` to
+  // get only what changed (Phase 10.11).
+  cursor: z.string().optional(),
 });
 export type TreeResponse = z.infer<typeof TreeResponse>;
+
+// The answer to `?since=` while the run is still changing: the run, its stats and the reader's markers in full (they
+// are small), but only the nodes that changed - with a small overlap, so a write that committed late is never
+// missed; a client merges by id, so a repeated node is harmless. A finished run always answers in full (TreeResponse).
+export const TreeDeltaResponse = TreeResponse.omit({ tree: true, cursor: true }).extend({
+  cursor: z.string(),
+  changed: z.array(FlatTreeNode),
+});
+export type TreeDeltaResponse = z.infer<typeof TreeDeltaResponse>;

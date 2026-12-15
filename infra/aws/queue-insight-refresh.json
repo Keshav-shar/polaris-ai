@@ -1,0 +1,4 @@
+{
+  "VisibilityTimeout": "360",
+  "RedrivePolicy": "{\"deadLetterTargetArn\":\"arn:aws:sqs:<REGION>:<ACCOUNT_ID>:polaris-insight-refresh-dlq\",\"maxReceiveCount\":\"3\"}"
+}

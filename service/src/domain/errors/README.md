@@ -26,3 +26,9 @@
 **Phase C:** `quiz-not-found.error.ts` - a quiz attempt on a lesson with no questions (404 `quiz_not_found`).
 
 **Phase 13 (A18):** `article-lease-held.error.ts` - another delivery holds the article claim; a stall, never a failure.
+
+**Phase 11S:** `rate-limited.error.ts` - one client address over its per-minute bucket (429 `rate_limited` +
+`Retry-After`); `request-timeout.error.ts` - a request open past `HTTP_EDGE.REQUEST_TIMEOUT_MS` (503 `request_timeout`).
+
+**C156 / C157:** `api-key-limit.error.ts` (409 `api_key_limit`), `api-key-not-found.error.ts` (404 `api_key_not_found`),
+`method-not-allowed.error.ts` (405 + `Allow`, for GET/DELETE on the stateless `/mcp`).

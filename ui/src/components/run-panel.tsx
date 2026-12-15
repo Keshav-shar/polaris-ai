@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ApiClientError, getTree, isRunInProgress } from "../lib/api-client";
+import { ApiClientError, isRunInProgress, pollTree } from "../lib/api-client";
 import { friendlyError } from "../lib/friendly-error";
 import { ShareControl } from "./share-control";
 import { flattenTree, indexTree } from "../lib/constellation-layout";
 import type { TreeResponse } from "../lib/contract";
+import { type FlatTree, flattenFull, mergeChanged, nest } from "../lib/tree-merge";
+import { BuildProgress } from "./build-progress";
 import { ConstellationView } from "./constellation-view";
 import { TreeDirectory } from "./tree-directory";
 
@@ -38,11 +40,17 @@ function statusLine(tree: TreeResponse): string {
 export function RunPanel({ runId }: { runId: string }) {
   const [state, setState] = useState<State>({ kind: "loading" });
   const [focusId, setFocusId] = useState<string | null>(null);
+  // Bumped by "Try again": restarts polling from a full read.
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let failures = 0;
+    // Phase 10.11: one flat copy of the map, merged from full reads and deltas, and the cursor of the last answer.
+    let flat: FlatTree = new Map();
+    let nested: TreeResponse["tree"] = null;
+    let cursor: string | undefined;
     setState({ kind: "loading" });
     setFocusId(null);
 
@@ -50,8 +58,23 @@ export function RunPanel({ runId }: { runId: string }) {
     // first, which would multiply polling load on a single-process API.
     const poll = async (): Promise<void> => {
       try {
-        const tree = await getTree(runId, controller.signal);
+        const body = await pollTree(runId, cursor, controller.signal);
         failures = 0;
+        let tree: TreeResponse;
+        if ("changed" in body) {
+          const next = mergeChanged(flat, body.changed);
+          // Re-nested only when something changed, so the views' memos keep their input on a quiet poll.
+          if (next !== flat) nested = nest(next);
+          flat = next;
+          const { changed: _changed, cursor: nextCursor, ...rest } = body;
+          cursor = nextCursor;
+          tree = { ...rest, tree: nested };
+        } else {
+          flat = flattenFull(body.tree);
+          nested = body.tree;
+          cursor = body.cursor;
+          tree = body;
+        }
         setState({ kind: "loaded", tree });
         if (isRunInProgress(tree.run.status)) timer = setTimeout(poll, POLL_INTERVAL_MS);
       } catch (error) {
@@ -77,13 +100,15 @@ export function RunPanel({ runId }: { runId: string }) {
       controller.abort();
       if (timer !== undefined) clearTimeout(timer);
     };
-  }, [runId]);
+  }, [runId, attempt]);
 
   const tree = state.kind === "loading" ? undefined : state.tree;
   const root = tree?.tree ?? null;
   // Rebuilt only when the tree object changes, not on every focus click.
   const index = useMemo(() => indexTree(root), [root]);
-  const nodeCount = useMemo(() => flattenTree(root).length, [root]);
+  const nodes = useMemo(() => flattenTree(root), [root]);
+  const nodeCount = nodes.length;
+  const deepest = useMemo(() => nodes.reduce((max, node) => Math.max(max, node.depth), 0), [nodes]);
   // Default to the root, and fall back to it if a poll ever drops the focused node.
   const activeFocus = focusId !== null && index.has(focusId) ? focusId : (root?.id ?? null);
 
@@ -99,7 +124,14 @@ export function RunPanel({ runId }: { runId: string }) {
     <div className="space-y-4">
       {state.kind === "error" ? (
         <p role="alert" className="rounded-xl border border-danger/30 bg-danger-soft p-3 text-sm text-danger">
-          {state.message}
+          {state.message}{" "}
+          <button
+            type="button"
+            onClick={() => setAttempt((n) => n + 1)}
+            className="cursor-pointer font-semibold underline hover:no-underline"
+          >
+            Try again
+          </button>
         </p>
       ) : null}
 
@@ -113,6 +145,8 @@ export function RunPanel({ runId }: { runId: string }) {
               {tree.stats.nodesDone} of {nodeCount} topics ready
             </span>
           </div>
+
+          {isRunInProgress(tree.run.status) ? <BuildProgress tree={tree} nodeCount={nodeCount} deepest={deepest} /> : null}
 
           {tree.run.isOwner === true && tree.run.visibility !== undefined ? (
             <ShareControl runId={tree.run.runId} visibility={tree.run.visibility} />

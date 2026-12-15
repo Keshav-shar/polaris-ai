@@ -30,3 +30,9 @@ and insight refreshes separately.
 **Phase 13:** `memory-article-draft.store.ts` (drafts for the DynamoDB node-state store when the permanent stores are
 in memory); the node-state store implements the A18 lease (injected via the claim) and `recordError`/`lastError`;
 the run-state store implements `halt`.
+
+**Phase 10.11 (2026-11-10):** `memory-tree.repository.ts` takes `{ now? }` and stamps each row's `updatedAt` only when a
+visible field changes, mirroring migration 0018's trigger. It answers `getTreeChanges(runId, since)` and
+`lastChange(runId)`.
+
+**C156:** `memory-api-key.store.ts` - API keys in memory (hashes only), last use stamped at most hourly.

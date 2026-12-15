@@ -16,7 +16,6 @@
 - `smoke-evidence.ts` — `npm run smoke:evidence -- "<topic>" [parentTopic]`: retrieval + the credibility gate only, no LLM call. Wikipedia needs no key (Phase 9)
 - `consistency-check.ts` — `npm run consistency -- "<topic>" [runs=3] [depth] [maxDepth]`: runs one node N times and reports child counts and overlap; compare `LLM_TEMPERATURE` / `LLM_SEED_MODE` settings (N LLM calls; C47)
 - `docs-check.ts` — `npm run docs:check`: no network, no LLM. Fails when a doc or README quotes a constant with a value `config/constants.ts` no longer has, or repeats a retired claim (on-demand quizzes, the archived MVP spec, the deleted failover adapter, ...). Skips `docs/conflicts.md`, `docs/archive/` and `TASK_PROGRESS_CONTEXT.md`, which quote old values on purpose (Phase 10.6, C97)
-- `build-lambdas.mjs` — esbuild bundles of the three handlers → `dist/lambda/<fn>.zip`; `npm run build:lambda` (Phase 13)
 
 **Design notes:**
 - Scripts that call a real LLM, Supabase or AWS need `service/.env` filled in by the user; they print pass/fail and never print secrets.
@@ -25,3 +24,11 @@
 endpoints, resource names, `ensureLocalAws`, the poller's SQS); `create-local-aws.ts` (`npm run aws:local`);
 `sqs-poller.ts` (`npm run worker:poll`, the local worker); `smoke-aws-local.ts` (`npm run smoke:aws-local`: the
 single-process build + forced dead-letter check).
+
+**C148 (2026-11-10):** `lambda-env.ts` (`lambdaEnvironment`, pure, tested) + `write-lambda-env.ts`
+(`npm run aws:lambda-env -- [.env.lambda] [out.json]`): the Lambda `--environment` JSON for `docs/setup.md` step 7.
+It refuses secrets (those go to SSM), AWS-reserved names, unknown names and missing required ones. Writes only a local
+file.
+
+**2026-12-02:** `aws:lambda-env -- --from .env --region us-east-1 --account <id>` derives the Lambda env from a working
+local `service/.env` (`lambdaEnvFromDotenv`): only `LAMBDA_PASSTHROUGH` variables, queue URLs computed, the same refusals.

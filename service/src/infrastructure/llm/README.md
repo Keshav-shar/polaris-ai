@@ -20,3 +20,11 @@
 - The SDK is built with `maxRetries: 0`: the retry loop lives in the adapter, so a 429 is classified BEFORE an attempt is spent on it (C50). A **daily** quota throws `QuotaExhaustedError` on the first attempt; a burst limit backs off, honouring a server-stated wait from the `retry-after` header or the response body (C56). The limiter keeps concurrency inside free-tier rate limits.
 - Error shapes cross a trust boundary and are parsed, never cast. Normalise first: the SDK sets `APIError.headers` to a `Headers` instance, which zod rejects, and one rejected field used to fail the whole parse and silently downgrade every daily quota to a retryable one (C56).
 - If embeddings are added, their dimension is defined once as `EMBEDDING_DIMENSION` in `config/constants.ts` (not created yet); never hard-code it.
+
+**C133 closed (2026-11-10, C152):** a reply that reaches the output ceiling is raised as `TruncatedOutputError`, never
+returned. That covers `finish_reason: length`, and Groq's `400 json_validate_failed` on a call at effort medium or more,
+which is how most writer cut-offs arrive. The pool passes it straight up instead of rotating, because the next member
+would hit the same ceiling at the same effort, and the structured generator retries once at `low`. The warn line is now
+`llm reply hit the output ceiling` and carries `completionTokens` / `reasoningTokens` / `reasoningEffort`.
+`rate-limit.ts` marks `jsonGenerationFailed` on the classification. Measured ceilings and the admission estimate:
+`docs/models.md` → "Output ceilings".

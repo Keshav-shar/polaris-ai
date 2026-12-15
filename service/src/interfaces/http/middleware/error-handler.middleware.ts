@@ -1,20 +1,28 @@
-import type { ErrorRequestHandler, RequestHandler, Response } from "express";
+import type { ErrorRequestHandler, Request, RequestHandler, Response } from "express";
 import { ZodError } from "zod";
 import { HTTP_RETRY_AFTER } from "../../../config/constants";
 import { EnvError } from "../../../config/env";
+import { ApiKeyLimitError } from "../../../domain/errors/api-key-limit.error";
+import { ApiKeyNotFoundError } from "../../../domain/errors/api-key-not-found.error";
 import { DependencyUnavailableError } from "../../../domain/errors/dependency-unavailable.error";
+import { MethodNotAllowedError } from "../../../domain/errors/method-not-allowed.error";
 import { StorageNotReadyError } from "../../../domain/errors/storage-not-ready.error";
 import { NodeNotFoundError } from "../../../domain/errors/node-not-found.error";
 import { QuizNotFoundError } from "../../../domain/errors/quiz-not-found.error";
 import { QuotaExhaustedError } from "../../../domain/errors/quota-exhausted.error";
+import { RateLimitedError } from "../../../domain/errors/rate-limited.error";
+import { RequestTimeoutError } from "../../../domain/errors/request-timeout.error";
 import { RunInProgressError } from "../../../domain/errors/run-in-progress.error";
 import { RunNotFoundError } from "../../../domain/errors/run-not-found.error";
 import { StructuredOutputError } from "../../../domain/errors/structured-output.error";
 import { TransportUnavailableError } from "../../../domain/errors/transport-unavailable.error";
+import { TruncatedOutputError } from "../../../domain/errors/truncated-output.error";
 import { UnauthenticatedError } from "../../../domain/errors/unauthenticated.error";
 import { UserQuotaExhaustedError } from "../../../domain/errors/user-quota-exhausted.error";
 import type { ApiError } from "../../../domain/schemas/api.schema";
 import type { Logger } from "../../../shared/logger";
+import { readRequestId } from "./request-id.middleware";
+import { hasTimedOut } from "./request-timeout.middleware";
 
 function apiError(code: string, message: string, issues?: ApiError["error"]["issues"]): ApiError {
   return { error: issues ? { code, message, issues } : { code, message } };
@@ -34,6 +42,11 @@ function retryAfter(res: Response, seconds: number): void {
   res.set("Retry-After", String(Math.max(1, Math.ceil(seconds))));
 }
 
+// Every error log line names the request, so a user's report can be matched to it (11S).
+function where(req: Request, res: Response): { method: string; path: string; requestId: string | undefined } {
+  return { method: req.method, path: req.path, requestId: readRequestId(res) };
+}
+
 export const notFoundHandler: RequestHandler = (req, res) => {
   res.status(404).json(apiError("not_found", `No route for ${req.method} ${req.path}`));
 };
@@ -42,6 +55,11 @@ export const notFoundHandler: RequestHandler = (req, res) => {
 export function createErrorHandler(logger: Logger): ErrorRequestHandler {
   return (err: unknown, req, res, next) => {
     if (res.headersSent) {
+      // The request was already answered 503 by the timeout; this is the route finishing late. Nothing to send.
+      if (hasTimedOut(res)) {
+        logger.warn("request finished after it timed out", { ...where(req, res), err });
+        return;
+      }
       next(err);
       return;
     }
@@ -73,8 +91,35 @@ export function createErrorHandler(logger: Logger): ErrorRequestHandler {
       res.status(404).json(apiError("node_not_found", err.message));
       return;
     }
+    if (err instanceof MethodNotAllowedError) {
+      res.set("Allow", err.allow.join(", "));
+      res.status(405).json(apiError("method_not_allowed", err.message));
+      return;
+    }
+    if (err instanceof ApiKeyNotFoundError) {
+      res.status(404).json(apiError("api_key_not_found", err.message));
+      return;
+    }
+    // A cap, not a failure: the learner revokes a key to make room (C156).
+    if (err instanceof ApiKeyLimitError) {
+      res.status(409).json(apiError("api_key_limit", err.message));
+      return;
+    }
     if (err instanceof QuizNotFoundError) {
       res.status(404).json(apiError("quiz_not_found", err.message));
+      return;
+    }
+    // Per-address speed bump at the edge (11S): the request never reached a use-case.
+    if (err instanceof RateLimitedError) {
+      retryAfter(res, err.retryAfterMs / 1000);
+      res.status(429).json(apiError("rate_limited", err.message));
+      return;
+    }
+    // Answered by the timeout middleware through this handler, so the status lives here with the rest.
+    if (err instanceof RequestTimeoutError) {
+      logger.warn("request timed out", { ...where(req, res), timeoutMs: err.timeoutMs });
+      retryAfter(res, HTTP_RETRY_AFTER.TRANSPORT_SECONDS);
+      res.status(503).json(apiError("request_timeout", err.message));
       return;
     }
     // Both 429s are refusals to spend LLM quota, not failures - the caller retries and gets a real answer.
@@ -102,7 +147,7 @@ export function createErrorHandler(logger: Logger): ErrorRequestHandler {
     // wrong with this service either: it is unavailable for as long as the network is, and the caller
     // should try again shortly. Since C100 no route makes an LLM call in-request, so this is a backstop.
     if (err instanceof TransportUnavailableError) {
-      logger.error("LLM provider unreachable", { method: req.method, path: req.path, err });
+      logger.error("LLM provider unreachable", { ...where(req, res), err });
       retryAfter(res, HTTP_RETRY_AFTER.TRANSPORT_SECONDS);
       // The DIAGNOSIS stays in the log, like StructuredOutputError's raw output: `detail` is a provider
       // string, and a provider that echoes the request could echo its key with it. The caller only needs
@@ -116,8 +161,7 @@ export function createErrorHandler(logger: Logger): ErrorRequestHandler {
     // runs the service, so the log names it; the client gets a stable code and no PostgREST text.
     if (err instanceof StorageNotReadyError) {
       logger.error("database schema missing - apply the migrations (npm --prefix service run db:push)", {
-        method: req.method,
-        path: req.path,
+        ...where(req, res),
         operation: err.operation,
         detail: err.detail,
       });
@@ -127,8 +171,7 @@ export function createErrorHandler(logger: Logger): ErrorRequestHandler {
     // The database or the sign-in key set did not answer. `detail` is an SDK string, so it stays in the log.
     if (err instanceof DependencyUnavailableError) {
       logger.error("dependency unreachable", {
-        method: req.method,
-        path: req.path,
+        ...where(req, res),
         dependency: err.dependency,
         operation: err.operation,
         detail: err.detail,
@@ -138,8 +181,8 @@ export function createErrorHandler(logger: Logger): ErrorRequestHandler {
       return;
     }
     // The model answered, just not with usable JSON: an upstream failure, so 502 rather than 500.
-    if (err instanceof StructuredOutputError) {
-      logger.error("LLM returned unusable output", { method: req.method, path: req.path, err });
+    if (err instanceof StructuredOutputError || err instanceof TruncatedOutputError) {
+      logger.error("LLM returned unusable output", { ...where(req, res), err });
       res.status(502).json(apiError("structured_output_invalid", "The language model returned unusable output"));
       return;
     }
@@ -149,7 +192,7 @@ export function createErrorHandler(logger: Logger): ErrorRequestHandler {
       res.status(503).json(apiError("llm_not_configured", err.message));
       return;
     }
-    logger.error("Unhandled request error", { method: req.method, path: req.path, err });
+    logger.error("Unhandled request error", { ...where(req, res), err });
     res.status(500).json(apiError("internal", "Internal server error"));
   };
 }
