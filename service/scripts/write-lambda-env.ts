@@ -1,11 +1,13 @@
 // npm run aws:lambda-env -- [path to the filled .env.lambda] [output json]
-//   or: npm run aws:lambda-env -- --from .env --region us-east-1 --account 123456789012 [output json]
+//   or: npm run aws:lambda-env -- --from .env --account 123456789012 [--region <region>] [output json]
+// Region: --region, else AWS_REGION / AWS_DEFAULT_REGION, else the AWS CLI's configured region (scripts/aws-region.ts).
 // Defaults: .env.lambda -> dist/aws-kit/lambda-env.json (both gitignored). Writes nothing on AWS; the JSON is what
 // `aws lambda create-function|update-function-configuration --environment file://...` reads (docs/setup.md).
 // Prints variable NAMES only, never values.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { parse } from "dotenv";
+import { regionFromArgs } from "./aws-region";
 import { lambdaEnvFromDotenv, lambdaEnvironment } from "./lambda-env";
 
 const args = process.argv.slice(2);
@@ -20,9 +22,9 @@ try {
   let environment: { Variables: Record<string, string> };
   let output: string;
   if (from !== undefined) {
-    const region = flag("--region");
     const account = flag("--account");
-    if (region === undefined || account === undefined) throw new Error("--from needs --region and --account");
+    if (account === undefined) throw new Error("--from needs --account");
+    const region = regionFromArgs(args);
     environment = lambdaEnvFromDotenv(parse(readFileSync(resolve(from), "utf8")), { region, account });
     output = resolve(positional[0] ?? "dist/aws-kit/lambda-env.json");
   } else {

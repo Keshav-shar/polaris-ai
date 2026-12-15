@@ -1,5 +1,6 @@
 // Copies the secrets a Lambda needs from service/.env into SSM SecureStrings under /polaris (docs/setup.md step 6, C158).
-// Run: npm run aws:put-secrets -- [--region us-east-1] [--from .env]
+// Run: npm run aws:put-secrets -- [--region <region>] [--from .env]
+// Region: --region, else AWS_REGION / AWS_DEFAULT_REGION, else the AWS CLI's configured region (scripts/aws-region.ts).
 //
 // Prints parameter NAMES only. Values are read with dotenv.parse (never loaded into this process's env, so the AWS CLI
 // keeps using YOUR login rather than a kickoff key in .env) and handed to the AWS CLI as an argument array - no shell,
@@ -9,13 +10,14 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parse } from "dotenv";
 import { SECRET_ENV_NAMES } from "../src/composition/secrets";
+import { regionFromArgs } from "./aws-region";
 
 const args = process.argv.slice(2);
 const flag = (name: string, fallback: string): string => {
   const at = args.indexOf(name);
   return at === -1 ? fallback : (args[at + 1] ?? fallback);
 };
-const region = flag("--region", "us-east-1");
+const region = regionFromArgs(args);
 const local = parse(readFileSync(resolve(flag("--from", ".env")), "utf8"));
 const wanted = SECRET_ENV_NAMES.filter((name) => !name.startsWith("AWS_"));
 

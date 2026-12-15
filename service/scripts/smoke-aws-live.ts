@@ -6,23 +6,32 @@
 // user's least-privilege policy, the polaris-kickoff key as AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY. Without that
 // key the AWS SDK falls back to your own login, which proves the pipeline but not the kickoff policy - the script
 // says which it used.
-// Run: npm run smoke:aws-live -- <account-id> ["prompt"] [maxDepth=1] [--user <uuid>]
+// Run: npm run smoke:aws-live -- <account-id> ["prompt"] [maxDepth=1] [--user <uuid>] [--region <region>]
+// Region: --region, else AWS_REGION / AWS_DEFAULT_REGION, else the AWS CLI's configured region (scripts/aws-region.ts).
 import "dotenv/config";
 import { createContainer } from "../src/composition/container";
 import { parseEnv, supabaseEnv } from "../src/config/env";
 import { createSupabaseServiceClient } from "../src/infrastructure/postgres/supabase.client";
 import { createLogger } from "../src/shared/logger";
 import { secretValues } from "../src/composition/secrets";
+import { regionFromArgs } from "./aws-region";
 
-const REGION = "us-east-1";
 const TIMEOUT_MS = 15 * 60_000;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
-  const userFlag = args.indexOf("--user");
-  const explicitUser = userFlag === -1 ? undefined : args[userFlag + 1];
-  const positional = userFlag === -1 ? args : args.filter((_, i) => i !== userFlag && i !== userFlag + 1);
+  const valueOf = (name: string): string | undefined => {
+    const at = args.indexOf(name);
+    return at === -1 ? undefined : args[at + 1];
+  };
+  const explicitUser = valueOf("--user");
+  const flagged = new Set(["--user", "--region"].flatMap((name) => {
+    const at = args.indexOf(name);
+    return at === -1 ? [] : [at, at + 1];
+  }));
+  const positional = args.filter((_, i) => !flagged.has(i));
+  const REGION = regionFromArgs(args);
   const [account, prompt = "Photosynthesis", depthArg = "1"] = positional;
   if (account === undefined || !/^\d{12}$/.test(account)) throw new Error("usage: smoke:aws-live -- <12-digit account id> [prompt] [maxDepth]");
   const queue = (name: string): string => `https://sqs.${REGION}.amazonaws.com/${account}/${name}`;

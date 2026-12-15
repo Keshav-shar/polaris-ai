@@ -128,5 +128,5 @@ Supabase are set.
 
 ## Deferred
 
-Teaching/traversal agents (personalities, DFS/custom traversal), semantic (pgvector) dedup, a prompt-injection classifier
-on the root request (Q15), and the writer-effort quality rule (Q16).
+Teaching/traversal agents (personalities, DFS/custom traversal), semantic (pgvector) dedup, and the writer-effort quality
+rule (Q16). A prompt-injection classifier on the root request was decided against (C160).

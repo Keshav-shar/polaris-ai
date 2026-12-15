@@ -30,5 +30,9 @@ single-process build + forced dead-letter check).
 It refuses secrets (those go to SSM), AWS-reserved names, unknown names and missing required ones. Writes only a local
 file.
 
-**2026-12-02:** `aws:lambda-env -- --from .env --region us-east-1 --account <id>` derives the Lambda env from a working
+**2026-12-02:** `aws:lambda-env -- --from .env --account <id> [--region <region>]` derives the Lambda env from a working
 local `service/.env` (`lambdaEnvFromDotenv`): only `LAMBDA_PASSTHROUGH` variables, queue URLs computed, the same refusals.
+
+**2026-12-15 (C159):** no deploy script names a region. `aws:lambda-env --from`, `aws:put-secrets` and `smoke:aws-live`
+resolve it with `resolveRegion` (`aws-region.ts`): `--region`, then `AWS_REGION`, then `AWS_DEFAULT_REGION`, then
+`aws configure get region`; nothing found is an error.
