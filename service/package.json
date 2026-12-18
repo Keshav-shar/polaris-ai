@@ -32,10 +32,10 @@
     "aws:put-secrets": "tsx scripts/put-ssm-secrets.ts"
   },
   "dependencies": {
-    "@aws-sdk/client-dynamodb": "^3.1164.0",
-    "@aws-sdk/client-sqs": "^3.1164.0",
-    "@aws-sdk/client-ssm": "^3.1164.0",
-    "@aws-sdk/lib-dynamodb": "^3.1164.0",
+    "@aws-sdk/client-dynamodb": "^3.1189.0",
+    "@aws-sdk/client-sqs": "^3.1189.0",
+    "@aws-sdk/client-ssm": "^3.1189.0",
+    "@aws-sdk/lib-dynamodb": "^3.1189.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@supabase/supabase-js": "^2.118.0",
     "cors": "^2.8.6",
